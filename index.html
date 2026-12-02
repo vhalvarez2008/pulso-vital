@@ -959,7 +959,7 @@ function trialView() {
       ? `<input name="answer" type="text" inputmode="decimal" maxlength="24" required placeholder="Ejemplo: 180" value="${esc(value)}" aria-describedby="trial-height-help"><small id="trial-height-help">Escribe 180 en centímetros. También puedes escribir 1,80 o 1 metro 80.</small>`
       : `<input name="answer" type="number" inputmode="${question.key==='age'?'numeric':'decimal'}" min="${question.min}" max="${question.max}" step="${question.key==='age'?'1':'any'}" required value="${esc(value)}">`;
   return `<section class="card ui-card trial-card"><p class="pill">Test de prueba · Pregunta ${trialStep+1} de ${trialQuestions.length}</p><progress value="${trialStep+1}" max="${trialQuestions.length}" aria-label="Avance del test"></progress>
-    <form class="stack" id="trial-step"><h1>${question.title}</h1>${question.kind==='multi'?control:`<label>${question.kind==='height'?'Centímetros (cm)':'Tu respuesta'}${control}</label>`}
+    <form class="stack" id="trial-step"><h1>${question.title}</h1>${['text','multi'].includes(question.kind)?'':'<small>Respuesta obligatoria</small>'}${question.kind==='multi'?control:`<label>${question.kind==='height'?'Centímetros (cm)':'Tu respuesta'}${control}</label>`}
     ${question.kind==='weight'?`<label>Unidad<select name="unit"><option value="kg">Kilos (kg)</option><option value="lb" ${answers.unit==='lb'?'selected':''}>Libras (lb)</option></select></label>`:''}
     <div class="row">${trialStep?action('Atrás','trial-back'):''}<button class="primary">${trialStep===trialQuestions.length-1?'Ver resultado':'Continuar'}</button></div></form></section>`;
 }
@@ -1030,16 +1030,16 @@ const intakeSteps=[
     ['reportDay','¿Qué día te queda mejor para enviar el reporte, las medidas y las fotos?',['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'],true]
   ]],
   ['Alimentación',[
-    ['breakfast','¿Desayunas normalmente?',['Sí','A veces','No']],['usualBreakfast','¿Qué sueles desayunar?','multiple-options'],['preferredBreakfast','¿Qué desayuno prefieres?','multiple-options'],
+    ['breakfast','¿Desayunas normalmente?',['Sí','A veces','No'],true],['usualBreakfast','¿Qué sueles desayunar?','multiple-options'],['preferredBreakfast','¿Qué desayuno prefieres?','multiple-options'],
     ['variety','¿Sueles variar lo que comes?',['Sí','A veces','No']],['snack','¿Puedes hacer una media tarde?',['Sí','Depende del día','No']],
-    ['meals','¿Cuántas comidas haces normalmente?',mealCounts],['possibleMeals','¿Cuántas podrías hacer si te organizas?',mealCounts],
+    ['meals','¿Cuántas comidas haces normalmente?',mealCounts,true],['possibleMeals','¿Cuántas podrías hacer si te organizas?',mealCounts,true],
     ['fish','¿Comes pescado?',['Sí','A veces','No']],['seafood','¿Comes mariscos?',['Sí','No']],['seafoodTypes','¿Qué mariscos o pescados consumes?','multiple-options'],
     ['dairy','¿Cómo toleras la leche, el yogur y el queso?',['Los tolero','Solo algunos','No los tolero','No los consumo','No sé']],
     ['dislikes','¿Qué alimentos no te gustan?','multiple-options'],['unavailable','¿Qué alimentos evitas o no consigues? (opcional)','area']
   ]],
   ['Hábitos',[
-    ['sleep','Horas habituales de sueño',sleepHourOptions],['sleepQuality','Calidad de sueño',['Buena','Regular','Mala','Varía']],
-    ['water','¿Cuánta agua tomas al día?','water-amount'],['alcohol','¿Con qué frecuencia consumes alcohol?',['Nunca','Ocasionalmente','Semanalmente','A diario','Prefiero no responder']]
+    ['sleep','Horas habituales de sueño',sleepHourOptions,true],['sleepQuality','Calidad de sueño',['Buena','Regular','Mala','Varía']],
+    ['water','¿Cuánta agua tomas al día?','water-amount',true],['alcohol','¿Con qué frecuencia consumes alcohol?',['Nunca','Ocasionalmente','Semanalmente','A diario','Prefiero no responder']]
   ]],
   ['Salud (opcional)',[
     ['pain','Lesiones o dolores que conviene tener en cuenta','multiple-options'],['allergies','Alergias o intolerancias','multiple-options'],
@@ -1047,7 +1047,7 @@ const intakeSteps=[
     ['diagnosis','Diagnósticos o restricciones que te haya indicado un profesional','area']
   ]],
   ['Entrenamiento',[
-    ['experience','Experiencia entrenando',['Ninguna','Principiante','Intermedia','Avanzada']],['place','¿Dónde puedes entrenar?',['Casa','Gimnasio','Aire libre','Aún no lo sé']],
+    ['experience','Experiencia entrenando',['Ninguna','Principiante','Intermedia','Avanzada'],true],['place','¿Dónde puedes entrenar?',['Casa','Gimnasio','Aire libre','Aún no lo sé'],true],
     ['gym','Nombre del gimnasio (si aplica)','text'],['trainingTime','Hora habitual o disponible para entrenar','time'],['trainingDays','¿Qué días puedes entrenar?','training-days'],
     ['exercises','¿Qué ejercicios puedes o prefieres hacer?','multiple-options'],['discomfort','¿Qué ejercicios te causan molestia? (opcional)','multiple-options']
   ]],
@@ -1060,6 +1060,12 @@ const intakeSteps=[
     ['support','¿Qué tipo de apoyo te sería más útil?','area'],['other','¿Qué más te gustaría que tu coach supiera?','area']
   ]]
 ];
+function missingIntakeField(fields,answers) {
+  return fields.find(([key,,,required])=>{
+    const mustAnswer=required||(key==='goalUnit'&&String(answers.goalWeight??'').trim()!=='');
+    return mustAnswer&&!String(answers[key]??'').trim();
+  });
+}
 function intakeRequired() {
   return account?.role==='client' && !isTrialAccount() && !state.intake?.submitted;
 }
@@ -1132,7 +1138,7 @@ function intakeWaterControl(label,value) {
   const saved=String(value??'').trim();
   const options=waterOptions.some(([amount])=>amount===saved)||!saved
     ?waterOptions:[[saved,saved],...waterOptions];
-  return `<fieldset class="meal-weekdays stack intake-water">
+  return `<fieldset class="meal-weekdays stack intake-water" data-intake-field="water">
     <legend>${label}</legend>
     <label>Cantidad habitual<select name="water"><option value="">Selecciona</option>
       ${options.map(([amount,title])=>`<option value="${esc(amount)}" ${amount===saved?'selected':''}>${esc(title)}</option>`).join('')}
@@ -1173,7 +1179,7 @@ function readIntakeWeekdays(data,previous) {
 }
 function intakeControl([key,label,type,required],answers) {
   if(type==='training-days') return intakeWeekdays(label,answers[key]);
-  if(type==='water-amount') return intakeWaterControl(label,answers[key]);
+  if(type==='water-amount') return intakeWaterControl(label+(required?' (obligatorio)':''),answers[key]);
   if(type==='multiple-options') return intakeChoices(key,label,answers[key],answers.seafood);
   const value=key==='sleep'?String(answers[key]??''):answers[key];
   const preserveChoice=['meals','possibleMeals','seafood','sleep'].includes(key)&&value&&!type.includes(value);
@@ -1181,7 +1187,8 @@ function intakeControl([key,label,type,required],answers) {
   const control=key==='height'?`<input name="height" type="text" inputmode="decimal" maxlength="24" ${req} value="${esc(value)}" placeholder="180 o 1.80" aria-describedby="intake-height-help"><small id="intake-height-help">Puedes escribir 180, 1.80 o 1,80.</small>`:key==='weight'?`<input name="weight" type="text" inputmode="decimal" maxlength="16" ${req} value="${esc(value)}" placeholder="Ejemplo: 143,2">`:Array.isArray(type)?`<select name="${key}" ${req}><option value="">Selecciona</option>${preserveChoice?`<option selected>${esc(value)}</option>`:''}${type.map(option=>`<option value="${esc(option)}" ${option===value?'selected':''}>${esc(option)}${key==='sleep'?' horas':''}</option>`).join('')}</select>`
     :type==='area'?`<textarea name="${key}" rows="3" maxlength="1200">${esc(value)}</textarea>`
     :`<input name="${key}" type="${['decimal','count','days'].includes(type)?'number':type}" ${req} value="${esc(value)}" ${type==='decimal'?'min="0" step="any"':type==='days'?'min="0" max="7" step="1"':type==='count'?'min="0" max="20" step="1"':type==='date'?`max="${dateKey()}"`:'maxlength="160"'}>`;
-  const field=`<label data-intake-field="${key}">${label}${control}</label>`;
+  const marker=required?' (obligatorio)':key==='goalUnit'?' (si indicas un peso objetivo)':'';
+  const field=`<label data-intake-field="${key}">${label}${marker}${control}</label>`;
   if(key!=='height'&&key!=='weight') return field;
   const step=key==='height'?'1 cm':'0,1';
   return `<div class="intake-number-field">${field}<div class="row">${action('− '+step,'intake-number-step',key+'|-1')}${action('+ '+step,'intake-number-step',key+'|1')}</div></div>`;
@@ -1203,6 +1210,7 @@ function intakeWizard() {
     <p>${index===0?'Tu coach necesita conocerte antes de preparar tu alimentación, tus sesiones y el seguimiento. Revisa los datos que aparecen y completa lo que falte.':current?'Puedes revisar y corregir tus respuestas antes de entregar la ficha.':'Revisa tus respuestas y lee cómo se guardan tus datos.'}</p>
     <progress value="${index+1}" max="${intakeSteps.length+1}" aria-label="Avance de la ficha"></progress>
     ${current?`<form id="intake-step" class="stack">
+      ${current[1].some(([, , ,required])=>required)?'<small>Completa los campos marcados como obligatorios para continuar.</small>':''}
       ${initial?`<div class="empty"><strong>Primer peso registrado: ${format(initial.kg)} kg</strong><p>Lo guardaste el ${esc(parseDate(initial.date).toLocaleDateString('es-EC'))}. Puedes usarlo como referencia o escribir tu peso actual.</p>${action('Usar primer peso','intake-first-weight')}</div>`:index===1?`<p class="muted">Todavía no hay un pesaje en el historial de esta ficha.</p>`:''}
       ${index===5?`<p>Estas respuestas son opcionales. Puedes consultar los términos y la política de privacidad antes de guardarlas.</p>
       ${intakeLegalLinks()}
@@ -2287,7 +2295,9 @@ document.addEventListener('submit',event=>{
     case 'trial-step': {
       if(!isTrialAccount()) return;
       const question=trialQuestions[trialStep];
-      const input=data.get('answer');
+      const input=String(data.get('answer')??'').trim();
+      if(!['text','multi'].includes(question.kind)&&!input) return notify('Responde esta pregunta para continuar.');
+      if(question.kind==='select'&&!question.options.includes(input)) return notify('Elige una de las opciones para continuar.');
       const chosen=question.kind==='multi'?question.options.filter(option=>data.getAll('choices').includes(option)):null;
       const value=chosen?[...chosen,input.trim()].filter(Boolean).join(', ')
         :question.kind==='select'||question.kind==='text'?input.trim():question.kind==='height'?parseTrialHeight(input):Number(input);
@@ -2360,6 +2370,11 @@ document.addEventListener('submit',event=>{
         draft.healthDraft=data.has('healthDraft');
         if(!draft.healthDraft && Object.values(values).some(Boolean)) return notify('Para guardar estas respuestas, marca la autorización o deja los campos vacíos.');
       }
+      const missing=missingIntakeField(fields,values);
+      if(missing) {
+        form.querySelector(`[data-intake-field="${missing[0]}"] :is(input,select,textarea)`)?.focus();
+        return notify('Completa este campo para continuar: '+missing[1]);
+      }
       Object.assign(draft.answers,values);
       draft.step=draft.review?intakeSteps.length:index+1;
       draft.review=false;
@@ -2369,6 +2384,20 @@ document.addEventListener('submit',event=>{
     case 'intake-send': {
       if(account.role!=='client'||isTrialAccount()||!data.has('accept')||state.intakeDraft?.step!==intakeSteps.length) return;
       const answers=intakeValues();
+      const pendingStep=intakeSteps.findIndex(([,fields])=>missingIntakeField(fields,answers));
+      if(pendingStep>=0) {
+        const draft=state.intakeDraft;
+        const [title,fields]=intakeSteps[pendingStep];
+        const [key,label]=missingIntakeField(fields,answers);
+        draft.step=pendingStep;
+        draft.review=true;
+        if(save()) {
+          render();
+          document.querySelector(`#intake-step [data-intake-field="${key}"] :is(input,select,textarea)`)?.focus();
+          notify('Completa el campo obligatorio de '+title+': '+label);
+        }
+        return;
+      }
       const acceptedHealth=data.has('acceptHealth')&&state.intakeDraft.healthDraft;
       if(!acceptedHealth) for(const [key] of intakeSteps[5][1]) delete answers[key];
       state.intake={answers,submitted:new Date().toISOString(),consent:{version:intakeVersion,health:!!acceptedHealth}};
