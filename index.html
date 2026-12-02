@@ -430,19 +430,64 @@ function notify(message) {
   lastNotice = setTimeout(()=>notice.hidden=true,4000);
 }
 function update(message) {const saved = save(); render(); if (saved && message) notify(message);}
-function spanishVoices() {
-  return window.speechSynthesis?.getVoices().filter(voice=>/^es(?:[-_]|$)/i.test(voice.lang))||[];
-}
-function reminderVoice(voices,preferred) {
-  return voices.find(voice=>voice.voiceURI===preferred)
-    || voices.find(voice=>/\b(male|masculin[oa]|jorge|juan|diego|enrique|alvaro|álvaro|pablo|miguel|carlos|luis|javier|rodrigo|rafael|andrés)\b/i.test(voice.name))
-    || voices.find(voice=>voice.lang.toLowerCase()==='es-ec')
-    || voices.find(voice=>/^es[-_](419|mx|co|us)$/i.test(voice.lang))
-    || voices[0];
+const recordedVoice={rest:'aviso-descanso.mp3',water:'aviso-agua.mp3',reminder:'aviso-programado.mp3'};
+const voiceBuffers=new Map();
+const playingVoice=new Set();
+let voiceContext;
+function masculineSpanishVoices() {
+  return window.speechSynthesis?.getVoices().filter(voice=>/^es(?:[-_]|$)/i.test(voice.lang)
+    && /\b(male|masculin[oa]|jorge|juan|diego|enrique|alvaro|álvaro|pablo|miguel|carlos|luis|javier|rodrigo|rafael|andrés|andres|alonso|manuel)\b/i.test(voice.name))||[];
 }
 function voiceOptions(preferred) {
-  return '<option value="">Buscar primero una voz masculina</option>'+spanishVoices().map(voice=>
+  return '<option value="">Voz masculina automática</option>'+masculineSpanishVoices().map(voice=>
     `<option value="${esc(voice.voiceURI)}" ${voice.voiceURI===preferred?'selected':''}>${esc(voice.name)} · ${esc(voice.lang)}</option>`).join('');
+}
+function voiceBuffer(file) {
+  if(!voiceBuffers.has(file)) {
+    voiceBuffers.set(file,fetch('./'+file).then(response=>{
+      if(!response.ok) throw new Error('Audio no disponible');
+      return response.arrayBuffer();
+    }).then(data=>voiceContext.decodeAudioData(data)).catch(()=>{
+      voiceBuffers.delete(file);
+      return null;
+    }));
+  }
+  return voiceBuffers.get(file);
+}
+function prepareVoiceAudio() {
+  const AudioContextClass=window.AudioContext||window.webkitAudioContext;
+  if(!AudioContextClass) return;
+  try {
+    voiceContext??=new AudioContextClass();
+    if(voiceContext.state!=='running') voiceContext.resume().catch(()=>{});
+    for(const file of Object.values(recordedVoice)) voiceBuffer(file);
+  } catch {}
+}
+async function playRecordedVoice(file,exercise=false) {
+  try {
+    const currentAccount=account;
+    const buffer=voiceContext?.state==='running'?await voiceBuffer(file):null;
+    if(!account||account!==currentAccount) return;
+    if(buffer&&voiceContext.state==='running') {
+      const source=voiceContext.createBufferSource();
+      source.buffer=buffer;
+      source.connect(voiceContext.destination);
+      source.start();
+      playingVoice.add(source);
+      source.onended=()=>playingVoice.delete(source);
+    } else {
+      const audio=new Audio('./'+file);
+      audio.volume=1;
+      const stop=()=>audio.pause();
+      const playback={stop};
+      playingVoice.add(playback);
+      audio.onended=audio.onerror=()=>playingVoice.delete(playback);
+      try {await audio.play();}
+      catch(error) {playingVoice.delete(playback);throw error;}
+    }
+  } catch {
+    deviceNotice(exercise?'rest':file===recordedVoice.water?'water':'reminder');
+  }
 }
 async function deviceNotice(tag) {
   if(!('Notification' in window)||Notification.permission!=='granted') return false;
@@ -457,22 +502,32 @@ async function deviceNotice(tag) {
 function speak(message,tag='',preferred=state.voicePreference) {
   notify(message);
   if(tag && document.hidden) deviceNotice(tag);
-  if(!window.speechSynthesis) {if(tag&&!document.hidden) deviceNotice(tag);return;}
+  if(tag==='rest'||tag==='water') {
+    void playRecordedVoice(recordedVoice[tag],tag==='rest');
+    return;
+  }
+  const voices=masculineSpanishVoices();
+  const voice=voices.find(item=>item.voiceURI===preferred)||voices[0];
+  if(!voice) {
+    void playRecordedVoice(recordedVoice.reminder);
+    return;
+  }
   const utterance=new SpeechSynthesisUtterance(message);
-  const voice=reminderVoice(spanishVoices(),preferred);
-  if(voice) utterance.voice=voice;
-  utterance.lang=voice?.lang||'es-EC';
+  utterance.voice=voice;
+  utterance.lang=voice.lang;
   utterance.rate=.94;
   utterance.volume=1;
-  if(tag && !document.hidden) utterance.onerror=()=>deviceNotice(tag);
+  utterance.onerror=event=>{
+    if(account&&!['canceled','interrupted'].includes(event.error)) void playRecordedVoice(recordedVoice.reminder);
+  };
   try {window.speechSynthesis.speak(utterance);}
-  catch {if(tag&&!document.hidden) deviceNotice(tag);}
+  catch {void playRecordedVoice(recordedVoice.reminder);}
 }
 function voiceSettings() {
   return `<section class="card ui-card"><form class="stack" id="voice-settings"><h2>Voz y avisos del teléfono</h2>
-    <label>Voz de los recordatorios<select id="reminder-voice" name="voice">${voiceOptions(state.voicePreference)}</select></label>
-    <p class="muted">La voz se reproduce al volumen máximo de la app. Ajusta el volumen multimedia en tu teléfono. Las voces disponibles dependen del dispositivo.</p>
-    <div class="row">${action('▶ Probar esta voz','voice-test')}<button class="primary">Guardar voz</button></div></form>
+    <label>Voz del teléfono para mensajes personalizados<select id="reminder-voice" name="voice">${voiceOptions(state.voicePreference)}</select></label>
+    <p class="muted">El descanso y el agua usan audios de voz masculina de Pulso Vital. El descanso empieza con un tono para distinguirlo de la música. Los mensajes personalizados usan una voz masculina del teléfono cuando está disponible. Ajusta el volumen multimedia en tu teléfono.</p>
+    <div class="row">${action('▶ Probar aviso de descanso','voice-test','rest')}${action('▶ Probar aviso de agua','voice-test','water')}${action('▶ Probar voz personalizada','voice-test')}<button class="primary">Guardar voz</button></div></form>
     <div class="meal"><p>Si el navegador mantiene Pulso Vital activo en segundo plano, puede mostrar un aviso. Cuando lo suspende, los avisos pueden retrasarse.</p>
     ${action('Activar y probar avisos del teléfono','device-notice-enable')}</div></section>`;
 }
@@ -643,7 +698,7 @@ function trainingSection() {
           <div class="row meal-buttons">${action('Iniciar descanso','timer',index,'primary')}<output class="rest-clock" id="rest-${key}" aria-label="Tiempo de descanso" aria-live="off">${restLabel(restTime(key,rest))}</output></div>
           <div class="row meal-buttons">${action(day(date).trainingSets?.[index]?.length?'Editar series y cargas':'Registrar series y cargas','training-sets',index)}</div>
           ${seriesSummary(day(date).trainingSets?.[index])}
-          ${previousSeries(date,index)}
+          ${previousSeriesDetails(previousSeries(date,index))}
           ${done?.alternative?`<p>Ejercicio realizado: <strong>${esc(done.alternative)}</strong></p>`:''}</div></details>`;
       }).join('')}</div></details>`;
   }).join('')}</section>`;
@@ -652,9 +707,26 @@ function seriesSummary(sets) {
   if(!sets?.length) return '';
   return `<ul class="series-summary">${sets.map(set=>`<li>${set.kind==='warm'?'Calentamiento':'Serie de trabajo'} · ${set.reps==null?'Sin repeticiones anotadas':format(set.reps)+' rep.'} · ${set.weight==null?'Sin carga anotada':format(set.weight)+' '+(set.unit==='lb'?'lb':'kg')}</li>`).join('')}</ul>`;
 }
+function recordedExercise(record,index) {
+  return record.training?.[index]?.alternative||record.trainingSetExercises?.[index]||routineAt(index)?.[1]||'';
+}
+function seriesExerciseKey(name) {
+  return name.normalize('NFD').replace(/\p{M}/gu,'').trim().toLowerCase().replace(/\s+/g,' ');
+}
 function previousSeries(date,index) {
-  const previous=Object.keys(state.days).filter(key=>key<date && day(key).trainingSets?.[index]?.length).sort().at(-1);
-  return previous?`<details><summary>Comparar con la sesión del ${esc(pretty(previous))}</summary>${seriesSummary(day(previous).trainingSets[index])}</details>`:'';
+  const target=seriesExerciseKey(recordedExercise(day(date),index));
+  if(!target) return null;
+  for(const previous of Object.keys(state.days).filter(key=>key<date).sort().reverse()) {
+    const record=state.days[previous];
+    const candidates=Object.keys(record.trainingSets||{});
+    const matching=[String(index),...candidates.filter(key=>key!==String(index))].find(key=>
+      record.trainingSets?.[key]?.length&&seriesExerciseKey(recordedExercise(record,key))===target);
+    if(matching!==undefined) return {date:previous,sets:record.trainingSets[matching]};
+  }
+  return null;
+}
+function previousSeriesDetails(previous) {
+  return previous?`<details><summary>Comparar con la sesión del ${esc(pretty(previous.date))}</summary>${seriesSummary(previous.sets)}</details>`:'';
 }
 function seriesRow(set={kind:'work',unit:'kg'}) {
   return `<div class="empty series-row"><div class="fields">
@@ -670,8 +742,11 @@ function showTrainingSets(index) {
   const date=trainingDate(index);
   const saved=day(date).trainingSets?.[index];
   const sets=saved?.length?saved:[{kind:'warm',unit:'kg'},...Array.from({length:routine[2]},()=>({kind:'work',unit:'kg'}))];
-  const exercise=day(date).training?.[index]?.alternative||routine[1];
+  const exercise=recordedExercise(day(date),index);
+  const previous=previousSeries(date,index);
   openDialog(`<form id="training-sets" class="stack" data-index="${index}" data-date="${date}"><h2>Series y cargas · ${esc(exercise)}</h2>
+  ${previous?`<section class="empty"><h3>Última sesión · ${esc(pretty(previous.date))}</h3>${seriesSummary(previous.sets)}
+    ${saved?.length?'':action('Copiar series para hoy','series-copy-previous')}</section>`:'<p class="muted">Aún no hay series anteriores para este ejercicio.</p>'}
   <p>Deja las filas que no usaste en blanco. Puedes registrar kilos o libras en cada serie.</p>
   <div class="stack" id="series-rows">${sets.map(seriesRow).join('')}</div>
   <div class="row">${action('Añadir serie','series-add')}${action('Cancelar','close')}<button class="primary">Guardar series</button></div></form>`);
@@ -2539,7 +2614,9 @@ document.addEventListener('submit',event=>{
         reps:number(row.querySelector('[name=reps]').value),weight:number(row.querySelector('[name=weight]').value)
       })).filter(set=>set.reps!=null||set.weight!=null);
       const record=editDay(form.dataset.date);
-      (record.trainingSets??={})[form.dataset.index]=sets;
+      const index=form.dataset.index;
+      (record.trainingSetExercises??={})[index]=recordedExercise(record,index);
+      (record.trainingSets??={})[index]=sets;
       dialog.close();
       update('Series y cargas guardadas.');
       return;
@@ -2582,6 +2659,9 @@ document.addEventListener('submit',event=>{
   }
   update('Registro guardado.');
 });
+document.addEventListener('click',()=>{
+  if(account) prepareVoiceAudio();
+});
 document.addEventListener('click',async event=>{
   const button=event.target.closest('[data-action]');
   if(!button) return;
@@ -2620,7 +2700,7 @@ document.addEventListener('click',async event=>{
       }
       break;
     case 'voice-test':
-      speak('Hola. Esta es la voz de Pulso Vital. Es hora de tomar agua.','',button.closest('form').elements.voice.value);
+      speak(arg==='rest'?'Terminó el descanso.':'Hola. Es hora de tomar agua.',arg,button.closest('form').elements.voice.value);
       break;
     case 'device-notice-enable': {
       if(!('Notification' in window)) return notify('Este navegador no admite avisos del teléfono.');
@@ -2690,6 +2770,8 @@ document.addEventListener('click',async event=>{
       activeDictation?.recognition.abort();
       if(dialog.open) dialog.close();
       window.speechSynthesis?.cancel();
+      for(const playback of playingVoice) playback.stop();
+      playingVoice.clear();
       hideClosedApp();
       showFarewell();
       break;
@@ -2898,6 +2980,18 @@ document.addEventListener('click',async event=>{
       if(confirm('¿Reiniciar el cronómetro de esta actividad?')) {delete state.activityClock;update();}
       break;
     case 'training-sets':showTrainingSets(Number(arg));break;
+    case 'series-copy-previous': {
+      const form=button.closest('#training-sets');
+      if(!form) break;
+      const previous=previousSeries(form.dataset.date,form.dataset.index);
+      if(!previous) break;
+      const rows=form.querySelector('#series-rows');
+      const edited=[...rows.querySelectorAll('input')].some(input=>input.value!=='');
+      if(edited&&!confirm('¿Reemplazar las series que escribiste por las de la última sesión?')) break;
+      rows.innerHTML=previous.sets.map(seriesRow).join('');
+      rows.querySelector('input')?.focus();
+      break;
+    }
     case 'series-add':dialog.querySelector('#series-rows').insertAdjacentHTML('beforeend',seriesRow());break;
     case 'series-remove':button.closest('.series-row').remove();break;
     case 'training-alternative': {

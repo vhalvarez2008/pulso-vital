@@ -1,9 +1,10 @@
 'use strict';
 
 const prefix = 'pulso-vital-shell-';
-const cacheName = prefix + '50';
+const cacheName = prefix + '51';
 const shell = new URL('./index.html', self.location.href);
-const assets = [shell, './manifest.webmanifest', './pulso-192.png', './pulso-512.png'];
+const audioAssets = ['./aviso-descanso.mp3', './aviso-agua.mp3', './aviso-programado.mp3'];
+const assets = [shell, ...audioAssets, './manifest.webmanifest', './pulso-192.png', './pulso-512.png'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets)).then(() => self.skipWaiting()));
@@ -23,6 +24,10 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== shell.origin) return;
   const root = new URL('./', shell);
+  if (audioAssets.some(asset => url.href === new URL(asset, shell).href) && !request.headers.has('Range')) {
+    event.respondWith(caches.open(cacheName).then(cache => cache.match(request)).then(response => response || fetch(request)));
+    return;
+  }
   if (request.mode === 'navigate' && (url.pathname === root.pathname || url.pathname === shell.pathname)) {
     event.respondWith((async () => {
       const cache = await caches.open(cacheName);
