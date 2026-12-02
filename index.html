@@ -1200,11 +1200,28 @@ function intakeNotice(kind) {
     <h3>Conservación y seguridad</h3><p>Los datos permanecen en el almacenamiento de este navegador hasta que se eliminen. No existe sincronización, borrado automático por plazo ni copia central. Los archivos PDF que guardes quedan bajo tu control.</p>
     <h3>Tus derechos</h3><p>Puedes corregir tu ficha o pedir al coach que borre los datos guardados en el dispositivo y que retire una autorización. La legislación ecuatoriana contempla derechos de acceso, rectificación, eliminación y otros. Para una solicitud formal se utilizará el canal del responsable una vez definido.</p>
 `:
-    `<h3>Uso del programa</h3><p>Pulso Vital organiza tu plan, sesiones, medidas y avances. El coach revisa la ficha antes de personalizar las indicaciones. Trae a esa revisión cualquier recomendación de tu profesional de salud.</p>
-    <h3>Herramientas automáticas</h3><p>La app calcula indicadores y organiza recordatorios con los datos que ingresas. La ficha no envía respuestas a un servicio de IA para generar un diagnóstico. El dictado, cuando lo uses, depende del navegador.</p>
-    <h3>Fotos, videos, llamadas y mensajes</h3><p>Las fotos que subas son opcionales. Los enlaces a videos llevan a sitios externos. Las llamadas, mensajes, pagos y facturas se gestionan fuera de esta versión.</p>`}
+    `<h3>1. Qué incluye Pulso Vital</h3>
+    <p>Pulso Vital permite organizar el acompañamiento con tu coach. En la ficha inicial puedes revisar tus datos de contacto y registrar tus horarios, hábitos, preferencias, objetivos y la información de salud que decidas compartir. Puedes corregir las respuestas antes de entregar la ficha y volver a revisarlas desde tu cuenta.</p>
+    <h3>2. Acceso y duración</h3>
+    <p>El administrador crea el acceso y asigna la modalidad. Usa las credenciales que recibas y cierra sesión en equipos compartidos. La modalidad determina la duración del acceso y las funciones disponibles. En Mi programa puedes consultar las fechas, los días que quedan y el avance del plazo. El porcentaje de días transcurridos mide tiempo dentro del programa.</p>
+    <h3>3. Plan y registro de alimentación</h3>
+    <p>En Programa puedes organizar las comidas de la semana y elegir entre las opciones de menú disponibles. En Hoy puedes confirmar qué comiste, registrar una alternativa u omitir una comida. Registra las porciones en gramos cuando tengas el dato. Las calorías que muestra la app son estimaciones que dependen del alimento, la cantidad y el valor nutricional ingresado.</p>
+    <h3>4. Rutina y actividad física</h3>
+    <p>En Rutina puedes consultar tus sesiones y sus videos, registrar las series, repeticiones y cargas, e iniciar un cronómetro de descanso. Puedes marcar los ejercicios realizados y anotar una alternativa. Comunica al coach si algún ejercicio te causa molestias o si una indicación de tu profesional de salud afecta la rutina.</p>
+    <h3>5. Agua, medicamentos y recordatorios</h3>
+    <p>Puedes registrar el agua que tomas y configurar avisos de hidratación, comidas o medicamentos. Los avisos de medicamentos reproducen el horario y el mensaje que tú configures. Sigue las indicaciones de tu profesional para las dosis y los horarios. La voz y las notificaciones dependen de los permisos, el volumen y el estado del navegador. Un aviso puede retrasarse o quedar pendiente si el dispositivo suspende la aplicación.</p>
+    <h3>6. Pesajes, medidas y fotos</h3>
+    <p>En Progreso puedes consultar tu historial de peso, registrar medidas corporales en centímetros y comparar fotos de distintas semanas. Las fotos son opcionales. Si utilizas la cámara para leer la balanza, confirma el valor y la unidad antes de guardarlos. Los gráficos se construyen con tus registros y sirven para revisar tendencias con tu coach.</p>
+    <h3>7. Seguimiento e informes</h3>
+    <p>El coach puede revisar el avance y registrar observaciones o ajustes para las fichas a las que tiene acceso en el mismo navegador. Cuando esté disponible la opción de guardar un informe en PDF, puedes conservar el archivo y decidir con quién compartirlo. Los informes dependen de los datos registrados y de las fechas elegidas.</p>
+    <h3>8. Alcance de la orientación</h3>
+    <p>La ficha y los indicadores sirven para el seguimiento. El coach revisa la información antes de personalizar el plan. Para diagnósticos, tratamiento, cambios de medicación o restricciones clínicas, sigue la indicación de un profesional de salud. El avance y los resultados varían entre personas.</p>
+    <h3>9. Almacenamiento y permisos</h3>
+    <p>Esta versión guarda fichas y registros en el navegador que utilizas. Para retomar el historial, vuelve al mismo navegador y perfil. Borrar los datos del sitio puede eliminar los registros locales. La cámara, el micrófono y las notificaciones requieren permiso. Los videos, el dictado y la voz pueden depender de servicios del dispositivo o de terceros.</p>
+    <h3>10. Planes, pagos y comunicación</h3>
+    <p>Confirma con el administrador el costo, la duración, qué incluye el acompañamiento y las condiciones de renovación antes de contratar. Los pagos, las facturas, las llamadas y los mensajes se gestionan fuera de esta versión de Pulso Vital.</p>`}
     <div class="row">
-      ${action(privacy?'Ver términos completos':'Ver política de privacidad','intake-notice',privacy?'terms':'privacy')}
+      ${privacy?'':action('Ver política de privacidad','intake-notice','privacy')}
       ${action('Cerrar','close')}
     </div></article>`);
 }
