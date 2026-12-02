@@ -1,10 +1,11 @@
 'use strict';
 
 const prefix = 'pulso-vital-shell-';
-const cacheName = prefix + '55';
+const cacheName = prefix + '59';
 const shell = new URL('./index.html', self.location.href);
 const audioAssets = ['./aviso-descanso.mp3', './aviso-agua.mp3', './aviso-programado.mp3'];
-const assets = [shell, ...audioAssets, './manifest.webmanifest', './pulso-192.png', './pulso-512.png'];
+const pdfAssets = ['./jspdf.umd.min.js', './programme-pdf.js'];
+const assets = [shell, ...audioAssets, ...pdfAssets, './manifest.webmanifest', './pulso-192.png', './pulso-512.png'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets)).then(() => self.skipWaiting()));
@@ -24,7 +25,7 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== shell.origin) return;
   const root = new URL('./', shell);
-  if (audioAssets.some(asset => url.href === new URL(asset, shell).href) && !request.headers.has('Range')) {
+  if ([...audioAssets, ...pdfAssets].some(asset => url.href === new URL(asset, shell).href) && !request.headers.has('Range')) {
     event.respondWith(caches.open(cacheName).then(cache => cache.match(request)).then(response => response || fetch(request)));
     return;
   }
