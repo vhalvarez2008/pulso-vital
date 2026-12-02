@@ -211,6 +211,11 @@ small{font-size:.9rem}
 .identity-fields>label,.identity-fields .dictation-field>label{font-size:1.12rem;font-weight:720;line-height:1.4}
 .identity-fields input:not([type=checkbox]),.identity-fields select,.identity-fields textarea{display:block;width:100%;min-height:62px;font-size:1.15rem;padding:.75rem .85rem;box-sizing:border-box}
 .identity-fields textarea{min-height:110px}
+.intake-breakfast{min-width:0}
+.intake-breakfast legend,.intake-breakfast>label{font-size:1.12rem;font-weight:720}
+.intake-breakfast-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.45rem}
+.intake-breakfast-grid label{margin:0;min-height:44px;padding:.35rem .5rem;border-radius:10px;background:var(--pv-lime)}
+.received-answers dd{white-space:pre-line}
 .intake-card{border-top:8px solid var(--pv-lime)}
 </style>
 <style>
@@ -423,19 +428,51 @@ function notify(message) {
   lastNotice = setTimeout(()=>notice.hidden=true,4000);
 }
 function update(message) {const saved = save(); render(); if (saved && message) notify(message);}
-function speak(message) {
-  notify(message);
-  if (!('speechSynthesis' in window)) return;
-  const utterance = new SpeechSynthesisUtterance(message);
-  const voices = speechSynthesis.getVoices();
-  const voice = voices.find(voice=>voice.lang.toLowerCase()==='es-ec')
+function spanishVoices() {
+  return window.speechSynthesis?.getVoices().filter(voice=>/^es(?:[-_]|$)/i.test(voice.lang))||[];
+}
+function reminderVoice(voices,preferred) {
+  return voices.find(voice=>voice.voiceURI===preferred)
+    || voices.find(voice=>/\b(male|masculin[oa]|jorge|juan|diego|enrique|alvaro|álvaro|pablo|miguel|carlos|luis|javier|rodrigo|rafael|andrés)\b/i.test(voice.name))
+    || voices.find(voice=>voice.lang.toLowerCase()==='es-ec')
     || voices.find(voice=>/^es[-_](419|mx|co|us)$/i.test(voice.lang))
-    || voices.find(voice=>/^es\b/i.test(voice.lang));
-  if (voice) utterance.voice = voice;
-  utterance.lang = voice?.lang || 'es-EC';
-  utterance.rate = 0.94;
-  speechSynthesis.cancel();
-  speechSynthesis.speak(utterance);
+    || voices[0];
+}
+function voiceOptions(preferred) {
+  return '<option value="">Buscar primero una voz masculina</option>'+spanishVoices().map(voice=>
+    `<option value="${esc(voice.voiceURI)}" ${voice.voiceURI===preferred?'selected':''}>${esc(voice.name)} · ${esc(voice.lang)}</option>`).join('');
+}
+async function deviceNotice(tag) {
+  if(!('Notification' in window)||Notification.permission!=='granted') return false;
+  try {
+    const registration=await navigator.serviceWorker?.getRegistration();
+    if(!registration||!account) return false;
+    const messages={water:'Es hora de tomar agua.',rest:'Terminó el descanso.',reminder:'Tienes un aviso programado. Abre Pulso Vital para verlo.',test:'Los avisos del teléfono están funcionando.'};
+    await registration.showNotification('Pulso Vital',{body:messages[tag],tag:'pulso-'+tag,icon:'./pulso-192.png',silent:false});
+    return true;
+  } catch {return false;}
+}
+function speak(message,tag='',preferred=state.voicePreference) {
+  notify(message);
+  if(tag && document.hidden) deviceNotice(tag);
+  if(!window.speechSynthesis) {if(tag&&!document.hidden) deviceNotice(tag);return;}
+  const utterance=new SpeechSynthesisUtterance(message);
+  const voice=reminderVoice(spanishVoices(),preferred);
+  if(voice) utterance.voice=voice;
+  utterance.lang=voice?.lang||'es-EC';
+  utterance.rate=.94;
+  utterance.volume=1;
+  if(tag && !document.hidden) utterance.onerror=()=>deviceNotice(tag);
+  try {window.speechSynthesis.speak(utterance);}
+  catch {if(tag&&!document.hidden) deviceNotice(tag);}
+}
+function voiceSettings() {
+  return `<section class="card ui-card"><form class="stack" id="voice-settings"><h2>Voz y avisos del teléfono</h2>
+    <label>Voz de los recordatorios<select id="reminder-voice" name="voice">${voiceOptions(state.voicePreference)}</select></label>
+    <p class="muted">La voz se reproduce al volumen máximo de la app. Ajusta el volumen multimedia en tu teléfono. Las voces disponibles dependen del dispositivo.</p>
+    <div class="row">${action('▶ Probar esta voz','voice-test')}<button class="primary">Guardar voz</button></div></form>
+    <div class="meal"><p>Si el navegador mantiene Pulso Vital activo en segundo plano, puede mostrar un aviso. Cuando lo suspende, los avisos pueden retrasarse.</p>
+    ${action('Activar y probar avisos del teléfono','device-notice-enable')}</div></section>`;
 }
 const action = (label, command, arg='', css='') => `<button type="button" class="${css}" data-action="${command}" data-arg="${esc(arg)}">${label}</button>`;
 const dateField = `<label class="compact">Fecha<input id="selected" type="date"></label>`;
@@ -644,7 +681,7 @@ function tickRestTimers() {
     if(output) output.textContent=restLabel(seconds);
     if(seconds===0) {
       restTimers.delete(key);
-      speak('Terminó el descanso.');
+      speak('Terminó el descanso.','rest');
     }
   }
   if(!restTimers.size) {
@@ -961,6 +998,7 @@ function assessedPlanCard(edit=false) {
   ${plan.video?.startsWith('https://')?`<a href="${esc(plan.video)}" target="_blank" rel="noopener noreferrer">Ver video indicado por mi asesor</a>`:''}</section>`;
 }
 const intakeVersion='2026-12-02-local';
+const breakfastOptions=['Pan','Queso','Huevos cocidos','Huevos revueltos (revueltillo)','Avena','Fruta','Yogur','Tortilla','Café','Leche','Ninguno'];
 const intakeSteps=[
   ['Tus datos',[
     ['first','Nombres completos','text',true],['last','Apellidos','text',true],['born','Fecha de nacimiento','date',true],
@@ -973,7 +1011,7 @@ const intakeSteps=[
     ['reportDay','¿Qué día te queda mejor para enviar el reporte, las medidas y las fotos?',['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'],true]
   ]],
   ['Alimentación',[
-    ['breakfast','¿Desayunas normalmente?',['Sí','A veces','No']],['usualBreakfast','¿Qué sueles desayunar?','text'],['preferredBreakfast','¿Qué desayuno prefieres?','text'],
+    ['breakfast','¿Desayunas normalmente?',['Sí','A veces','No']],['usualBreakfast','¿Qué sueles desayunar?','breakfast-options'],['preferredBreakfast','¿Qué desayuno prefieres?','breakfast-options'],
     ['variety','¿Sueles variar lo que comes?',['Sí','A veces','No']],['snack','¿Puedes hacer una media tarde?',['Sí','Depende del día','No']],
     ['meals','¿Cuántas comidas haces normalmente?','count'],['possibleMeals','¿Cuántas podrías hacer si te organizas?','count'],
     ['fish','¿Comes pescado?',['Sí','A veces','No']],['seafood','¿Comes mariscos?',['Sí','A veces','No']],
@@ -1045,7 +1083,25 @@ function intakeValues() {
   return {first:profile.first??names.slice(0,split).join(' '),last:profile.last??names.slice(split).join(' '),email:profile.email||accountEmail,phone:profile.phone,born:profile.born,
     height:state.intakePrefill?.height??profile.height,sleep:profile.sleep,weight:state.intakePrefill?.weight??firstRecordedWeight()?.kg??state.assessment?.weight,weightUnit:state.intakePrefill?.weight!=null?state.intakePrefill.unit:'kg',goalUnit:'kg',...state.intake?.answers,...state.intakeDraft?.answers};
 }
+function breakfastChoices(key,label,value) {
+  const previous=String(value??'').split(/\r?\n/);
+  const custom=previous.filter(item=>!breakfastOptions.includes(item)).join('\n');
+  return `<fieldset class="meal-weekdays stack intake-breakfast" data-breakfast-options>
+    <legend>${label}</legend><small>Marca lo que corresponda o agrega otro alimento.</small>
+    <div class="intake-breakfast-grid">${breakfastOptions.map(option=>`<label class="row">
+      <input class="check-input" type="checkbox" name="${key}" value="${esc(option)}" ${previous.includes(option)?'checked':''}> ${option}
+    </label>`).join('')}</div>
+    <label>Agregar otros alimentos<textarea name="${key}Custom" rows="2" maxlength="1200" placeholder="Ejemplo: bolón de verde">${esc(custom)}</textarea></label>
+  </fieldset>`;
+}
+function readBreakfastChoices(data,key) {
+  const selected=data.getAll(key).filter(option=>breakfastOptions.includes(option));
+  const custom=String(data.get(key+'Custom')??'').trim();
+  if(selected.includes('Ninguno')&&!custom) return 'Ninguno';
+  return [...selected.filter(option=>option!=='Ninguno'),custom].filter(Boolean).join('\n');
+}
 function intakeControl([key,label,type,required],answers) {
+  if(type==='breakfast-options') return breakfastChoices(key,label,answers[key]);
   const value=answers[key];
   const req=required?'required':'';
   const control=key==='height'?`<input name="height" type="text" inputmode="decimal" maxlength="24" ${req} value="${esc(value)}" placeholder="180 o 1.80" aria-describedby="intake-height-help"><small id="intake-height-help">Puedes escribir 180, 1.80 o 1,80.</small>`:key==='weight'?`<input name="weight" type="text" inputmode="decimal" maxlength="16" ${req} value="${esc(value)}" placeholder="Ejemplo: 143,2">`:Array.isArray(type)?`<select name="${key}" ${req}><option value="">Selecciona</option>${type.map(option=>`<option ${option===value?'selected':''}>${esc(option)}</option>`).join('')}</select>`
@@ -1141,6 +1197,7 @@ function profile() {
   <section class="card ui-card accent-purple"><form id="late-checks" class="stack"><h2>Aviso de registros pendientes</h2>
   <label class="row"><input class="check-input" type="checkbox" name="enabled" ${state.lateChecks?'checked':''}> Recordarme por voz si un registro sigue pendiente después de 15 minutos</label>
   <small>Se aplica a comidas y recordatorios diarios. Pulso Vital debe estar abierto.</small><button>Guardar preferencia</button></form></section>
+  ${voiceSettings()}
   <section class="card ui-card accent-purple"><form id="daily-reminder" class="stack"><h2>Mis recordatorios diarios</h2><p class="muted">Añade una hora por aviso. Puedes programar varios para el agua, tus medicamentos u otras actividades.</p>
   <label>Tipo<select name="kind"><option>Medicamento</option><option>Gotas</option><option>Agua</option><option>Otro</option></select></label>
   ${dictationField('Qué debe decir','<input name="label" required maxlength="180" placeholder="Ejemplo: tomar mi pastilla">')}
@@ -1997,8 +2054,21 @@ document.addEventListener('input',event=>{
   clientFilter=event.target.value;
   document.querySelector('#client-results').innerHTML=clientRows();
 });
+document.addEventListener('input',event=>{
+  if(event.target.matches('[data-breakfast-options] textarea')&&event.target.value.trim()) {
+    event.target.closest('[data-breakfast-options]').querySelector('input[value="Ninguno"]').checked=false;
+  }
+});
 document.addEventListener('change',async event=>{
   const el=event.target;
+  if(el.matches('[data-breakfast-options] input[type="checkbox"]:checked')) {
+    const group=el.closest('[data-breakfast-options]');
+    const none=group.querySelector('input[value="Ninguno"]');
+    if(el===none) {
+      group.querySelectorAll('input:checked').forEach(input=>{if(input!==none) input.checked=false;});
+      group.querySelector('textarea').value='';
+    } else none.checked=false;
+  }
   if(el.matches('#voice-preview select')) {
     el.form.elements.message.value=reminderMessage(el.value);
   }
@@ -2152,6 +2222,10 @@ document.addEventListener('submit',event=>{
       notify('Modalidad actualizada.');
       return;
     }
+    case 'voice-settings':
+      state.voicePreference=String(data.get('voice')||'');
+      update('Voz guardada.');
+      return;
     case 'late-checks':
       state.lateChecks=data.has('enabled');
       update('Preferencia de avisos pendientes guardada.');
@@ -2162,7 +2236,9 @@ document.addEventListener('submit',event=>{
       const index=draft.step;
       const fields=intakeSteps[index]?.[1];
       if(!fields) return;
-      const values=Object.fromEntries(fields.map(([key])=>[key,String(data.get(key)||'').trim()]));
+      const values=Object.fromEntries(fields.map(([key,,type])=>[
+        key,type==='breakfast-options'?readBreakfastChoices(data,key):String(data.get(key)||'').trim()
+      ]));
       if(index===1) {
         const weight=decimalInput(values.weight);
         const height=parseTrialHeight(values.height);
@@ -2397,6 +2473,17 @@ document.addEventListener('click',async event=>{
         window.scrollTo(0,0);
       }
       break;
+    case 'voice-test':
+      speak('Hola. Esta es la voz de Pulso Vital. Es hora de tomar agua.','',button.closest('form').elements.voice.value);
+      break;
+    case 'device-notice-enable': {
+      if(!('Notification' in window)) return notify('Este navegador no admite avisos del teléfono.');
+      try {
+        if(await Notification.requestPermission()!=='granted') return notify('Los avisos siguen desactivados en los permisos del navegador.');
+        notify(await deviceNotice('test')?'Enviamos un aviso de prueba a tu teléfono.':'El navegador aceptó el permiso, pero no pudo mostrar el aviso de prueba.');
+      } catch {notify('No se pudo activar el aviso en este navegador.');}
+      break;
+    }
     case 'intake-notice':event.preventDefault();intakeNotice(arg);break;
     case 'intake-number-step': {
       const [key,direction]=arg.split('|');
@@ -2694,7 +2781,7 @@ document.addEventListener('click',async event=>{
 function showMealAlert(name, scheduled = false) {
       const message = reminderMessage(name);
       openDialog(`<form id="voice-preview" class="stack" data-meal="${esc(name)}"><div class="row"><span class="brand-mark" aria-hidden="true"></span><h2>${scheduled?"Aviso de comida":"Prueba de aviso hablado"}</h2></div><label>Comida<select name="meal">${Object.keys(meals).map(meal=>`<option ${meal===name?'selected':''}>${meal}</option>`).join('')}</select></label><label>Mensaje que quieres escuchar<textarea name="message" rows="6" required>${esc(message)}</textarea></label><button class="primary">▶ Escuchar mensaje</button><div class="row">${action('✓ Comí lo planeado','preview-confirm')}${action('✕ Cambiar u omitir','preview-change')}${action('Cerrar','close')}</div></form>`);
-      speak(message);
+      speak(message,scheduled?'reminder':'');
 }
 function showDailyAlert(item,key,test=false) {
   const name=state.profile.name?.trim().split(/\s+/)[0];
@@ -2702,7 +2789,7 @@ function showDailyAlert(item,key,test=false) {
   const greeting=hour<12?'Buenos días':hour<19?'Buenas tardes':'Buenas noches';
   const message=greeting+(name?', '+name:'')+'. Te recuerdo que tienes este aviso programado: '+item.label+'. Cuando puedas, marca el visto si lo hiciste, o la equis si quedó pendiente.';
   openDialog(`<div id="daily-alert" class="stack" data-id="${esc(item.id)}" data-date="${key}" data-test="${test}"><h2>${test?'Prueba de voz':esc(item.kind)}</h2><p>${esc(message)}</p><div class="row">${action('✓ Lo hice','daily-answer','Realizado','primary')}${action('✕ No lo hice','daily-answer','No realizado')}${action('Cerrar','close')}</div></div>`);
-  speak(message);
+  speak(message,test?'':'reminder');
 }
 const mealWeekdays=[[1,'Lunes'],[2,'Martes'],[3,'Miércoles'],[4,'Jueves'],[5,'Viernes'],[6,'Sábado'],[0,'Domingo']];
 function mealReminderFields(item={}) {
@@ -2726,28 +2813,39 @@ function waterIntervalMatches(rule,time) {
   };
   return (minutes(time)-minutes(rule.start))%rule.minutes===0;
 }
+function latestDue(now,matches) {
+  const key=dateKey(now);
+  for(let offset=0;offset<5;offset++) {
+    const date=new Date(now.getTime()-offset*60000);
+    const time=currentTime(date);
+    if(dateKey(date)===key&&matches(time)) return time;
+  }
+  return '';
+}
 function checkReminders(){
   const now=new Date();
   const time=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
   if (!account || trialTestOnly() || intakeRequired() || state.intakeDraft?.editing || dialog.open || !intro.hidden) return;
   const key=dateKey(now);
-  const daily=state.dailyReminders?.find(item=>item.time===time && item.lastShown!==key);
+  const daily=state.dailyReminders?.find(item=>item.lastShown!==key && latestDue(now,slot=>item.time===slot));
   if (daily) {
     daily.lastShown=key;
     save();
     showDailyAlert(daily,key);
     return;
   }
-  const fixed=time===state.reminder && state.lastWaterReminder!==key;
-  const waterSlot=key+'T'+time;
-  const interval=waterIntervalMatches(state.waterInterval,time) && state.lastWaterInterval!==waterSlot;
+  const fixedTime=state.lastWaterReminder!==key?latestDue(now,slot=>slot===state.reminder):'';
+  const intervalTime=latestDue(now,slot=>waterIntervalMatches(state.waterInterval,slot));
+  const interval=intervalTime&&state.lastWaterInterval!==key+'T'+intervalTime;
+  const fixed=!!fixedTime;
+  const waterSlot=key+'T'+(intervalTime||fixedTime);
   if(fixed||interval) {
     if(fixed) state.lastWaterReminder=key;
     if(interval) state.lastWaterInterval=waterSlot;
     if(state.lastWaterSpoken!==waterSlot) {
       state.lastWaterSpoken=waterSlot;
       save();
-      speak('Es hora de tomar agua. Registra tu vaso en la app.');
+      speak('Es hora de tomar agua. Registra tu vaso en la app.','water');
       return;
     }
     save();
@@ -2770,7 +2868,7 @@ function checkReminders(){
     if(pending.length) {
       state.lateCheckFlags={date:key,ids:[...flags,...pending.map(item=>item.id)]};
       save();
-      speak('Tienes registros pendientes. Revisa Hoy para confirmar qué hiciste o qué quedó sin realizar.');
+      speak('Tienes registros pendientes. Revisa Hoy para confirmar qué hiciste o qué quedó sin realizar.','reminder');
     }
     return;
   }
@@ -2784,6 +2882,16 @@ function checkReminders(){
   render();
   showMealAlert(reminder.meal,true);
 }
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden) {
+    checkReminders();
+    if(restTimers.size) tickRestTimers();
+  }
+});
+window.speechSynthesis?.addEventListener('voiceschanged',()=>{
+  const selector=document.querySelector('#reminder-voice');
+  if(selector) selector.innerHTML=voiceOptions(selector.value||state.voicePreference);
+});
 if(!closedScreen && account?.role==='client') {
   const active=clients.some(item=>item.id===account.clientId&&!item.archived);
   if(!active) {

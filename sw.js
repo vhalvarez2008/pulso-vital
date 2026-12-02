@@ -1,7 +1,7 @@
 'use strict';
 
 const prefix = 'pulso-vital-shell-';
-const cacheName = prefix + '41';
+const cacheName = prefix + '43';
 const shell = new URL('./index.html', self.location.href);
 const assets = [shell, './manifest.webmanifest', './pulso-192.png', './pulso-512.png'];
 
@@ -37,3 +37,14 @@ self.addEventListener('fetch', event => {
   }
 });
 
+
+self.addEventListener('notificationclick',event=>{
+  event.notification.close();
+  event.waitUntil((async()=>{
+    const root=new URL('./',shell);
+    const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+    const open=windows.find(client=>client.url.startsWith(root.href));
+    if(open) await open.focus();
+    else await self.clients.openWindow(root.href);
+  })());
+});
