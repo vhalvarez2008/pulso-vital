@@ -145,6 +145,14 @@ button:hover,.button-link:hover{box-shadow:0 2px 8px #1f3f2719}
 </style>
 <style>.received-answers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px}.received-answers dt{font-weight:700}.received-answers dd{margin:.3rem 0 0;white-space:pre-wrap}</style>
 <style>
+.programme-chart{list-style:none;padding:0;margin:0;display:grid;gap:.6rem}
+.programme-chart li{padding:.55rem .7rem;background:#f2f6f0;border-radius:10px;break-inside:avoid}
+.programme-chart p{margin:.3rem 0 0}
+.programme-bar{height:.85rem;background:#dfe8de;border-radius:8px;margin-top:.4rem;overflow:hidden;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.programme-bar span{display:block;height:100%;border-radius:inherit;background:#2d7a5d}
+.programme-chart li:nth-child(2) .programme-bar span{background:#3f69a5}
+.programme-chart li:nth-child(3) .programme-bar span{background:#91551e}
+.programme-chart li:nth-child(4) .programme-bar span{background:#7956a8}
 .camera-toolbar{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:0 .65rem;flex-wrap:wrap;background:var(--white);padding:.2rem 0 .45rem;border-bottom:1px solid var(--line)}
 .camera-toolbar h2{margin:0;padding:.35rem 0}
 .camera-toolbar-actions{display:flex;align-items:center;flex-wrap:wrap;gap:0 .65rem}
@@ -622,7 +630,7 @@ function programme() {
     const items=menuTemplate(choice)[meal];
     return `<div class="meal"><h3>${meal}</h3><p>${items?.length?esc(describe(items)):'Sin programar'}</p>${action(items?.length?'Editar comida':'Añadir comida','menu-template',choice+'|'+meal)}</div>`;
   }).join('')}</div></details>`).join('')}</section>
-  <section class="card ui-card"><div class="row between"><h2>Informe de mi programa</h2>${action('Ver informe y guardar PDF','my-programme-report','','primary')}</div><p class="muted">Reúne tu resultado, tus menús, ejercicios y medidas para revisarlos con el asesor.</p></section>
+  <section class="card ui-card"><div class="row between"><h2>Informe de mi programa</h2>${action('Ver informe y guardar PDF','my-programme-report','','primary')}</div><p class="muted">Consulta tus comidas registradas, peso, medidas y gráficos por semanas o meses.</p></section>
   ${assessedPlanCard()}
   ${isTrialAccount()?trialProgrammeResources(state.trialAnswers||{}):''}
   <section class="card ui-card"><div class="row between"><h2>Ejercicios del programa</h2>${action('Abrir Rutina','page','Rutina')}</div>
@@ -1649,7 +1657,111 @@ function showClientReport(id,first) {
   <label>Hasta<input name="end" type="date" required value="${esc(shift(first,6))}"></label></div>
   <div class="row">${action('Cancelar','close')}<button class="primary">Ver informe</button></div></form>`);
 }
-function showMyProgrammeReport() {
+const programmeReportKinds={food:'Comidas de la semana',body:'Peso y medidas',charts:'Gráficos comparativos',summary:'Resumen del programa'};
+const programmeMetrics=[
+  {label:'Peso',unit:'kg',read:record=>record.weight},
+  ...measured.map(label=>({label,unit:'cm',read:record=>record.measures?.[label]})),
+  {label:'Agua registrada',unit:'mL',read:record=>record.water},
+  {label:'Calorías registradas',unit:'kcal',read:record=>{
+    const total=intake(record);
+    return total.total==='—'||total.missing?null:total.amount;
+  }}
+];
+function programmePeriods(date,unit,count=1) {
+  const anchor=parseDate(date);
+  return Array.from({length:count},(_,index)=>{
+    const offset=index-count+1;
+    if(unit==='month') {
+      const start=new Date(anchor.getFullYear(),anchor.getMonth()+offset,1,12);
+      const end=new Date(start.getFullYear(),start.getMonth()+1,0,12);
+      return {start:dateKey(start),end:dateKey(end),label:start.toLocaleDateString('es-EC',{month:'long',year:'numeric'})};
+    }
+    const start=shift(monday(date),offset*7);
+    const end=shift(start,6);
+    return {start,end,label:`${pretty(start)} al ${pretty(end)}`};
+  });
+}
+function reportFoodWeek(period) {
+  return datesBetween(period.start,period.end).map(key=>{
+    const entry=day(key),total=intake(entry);
+    const meals=Object.entries(entry.entries||{}).map(([name,meal])=>`<li>
+      <strong>${esc(name)}</strong> · ${esc(meal.status)}
+      ${meal.items?.length?`<ul>${meal.items.map(item=>{
+        const kcal=calories(item);
+        return `<li>${esc(describe([item]))}${kcal==null?' · kcal sin calcular':' · '+format(kcal)+' kcal'}</li>`;
+      }).join('')}</ul>`:''}
+    </li>`).join('');
+    return `<section class="report-day"><h3>${esc(pretty(key))}</h3>
+      ${meals?`<ul>${meals}</ul>`:'<p>Sin comidas registradas.</p>'}
+      ${total.total==='—'?'':`<p>Total registrado: ${total.total} kcal ${total.missing?'parciales':'estimadas'}.</p>`}
+    </section>`;
+  }).join('');
+}
+function reportBodyPeriod(period) {
+  const rows=datesBetween(period.start,period.end).map(key=>{
+    const record=day(key);
+    const measures=Object.entries(record.measures||{}).filter(([,value])=>value!=null);
+    if(record.weight==null&&!measures.length) return '';
+    return `<section class="report-day"><h3>${esc(pretty(key))}</h3>
+      ${record.weight==null?'':`<p><strong>Peso:</strong> ${format(record.weight)} kg</p>`}
+      ${measures.length?`<ul>${measures.map(([label,value])=>`<li>${esc(label)} · ${format(value)} cm</li>`).join('')}</ul>`:''}
+    </section>`;
+  }).join('');
+  return rows||'<p>Sin pesajes ni medidas registrados en este período.</p>';
+}
+function reportMetricValue(metric,period) {
+  const values=datesBetween(period.start,period.end).map(key=>metric.read(day(key)))
+    .filter(value=>value!=null&&value!==''&&Number.isFinite(Number(value))).map(Number);
+  return {count:values.length,average:values.length?values.reduce((a,b)=>a+b,0)/values.length:null};
+}
+function reportComparisonChart(periods,metric) {
+  const rows=periods.map(period=>({...period,...reportMetricValue(metric,period)}));
+  const max=Math.max(1,...rows.map(row=>row.average??0));
+  return `<section class="report-day"><h3>Promedio por período · ${esc(metric.label)}</h3>
+    <p>Se usan los días con datos. ${metric.unit==='kcal'?'Se excluyen los totales con calorías pendientes.':''}</p>
+    <ol class="programme-chart">${rows.map((row,index)=>{
+      const earlier=rows[index-1]?.average;
+      const change=earlier==null||row.average==null?null:Math.round((row.average-earlier)*10)/10;
+      return `<li><strong>${esc(row.label)}</strong>
+        ${row.average==null?'<p>Sin registros.</p>':`<div class="programme-bar" aria-hidden="true"><span style="width:${Math.max(0,row.average/max*100)}%"></span></div>
+        <p>${format(row.average)} ${metric.unit} · ${row.count} ${row.count===1?'día con datos':'días con datos'}${change==null?'':` · ${change>0?'+':''}${format(change)} ${metric.unit} frente al período anterior`}</p>`}
+      </li>`;
+    }).join('')}</ol></section>`;
+}
+function showMyProgrammeReport(kind='',options={}) {
+  if(kind==='summary') return showProgrammeSummaryReport();
+  const active=Object.hasOwn(programmeReportKinds,kind)?kind:'';
+  if(!active) {
+    openDialog(`<section class="stack"><h2>Informe de mi programa</h2>
+      ${Object.entries(programmeReportKinds).map(([key,label])=>action(label,'my-programme-report',key)).join('')}
+      ${action('Cerrar','close')}</section>`);
+    dialog.scrollTop=0;
+    return;
+  }
+  const anchor=options.date||selected;
+  const unit=active==='food'?'week':options.unit==='month'?'month':'week';
+  const count=active==='charts'&&[2,3,4].includes(options.count)?options.count:active==='charts'?4:1;
+  const metricIndex=programmeMetrics[options.metric]?Number(options.metric):0;
+  const periods=programmePeriods(anchor,unit,count);
+  const name=state.profile.name||client?.name||'Mi registro';
+  const body=active==='food'?reportFoodWeek(periods[0]):active==='body'?reportBodyPeriod(periods[0]):reportComparisonChart(periods,programmeMetrics[metricIndex]);
+  openDialog(`<div id="client-report-print" class="stack">
+    <div class="row report-controls">${action('Elegir informe','my-programme-report')}${action('Guardar PDF','my-programme-print','','primary')}${action('Cerrar','close')}</div>
+    <form id="my-programme-report-filters" class="stack report-controls" data-kind="${active}">
+      <div class="fields">
+      <label>${active==='charts'?'Fecha del último período':'Elige una fecha del período'}<input type="date" name="date" required value="${esc(anchor)}"></label>
+      ${active==='food'?'':`<label>Período<select name="unit"><option value="week">Semanas</option><option value="month" ${unit==='month'?'selected':''}>Meses</option></select></label>`}
+      ${active==='charts'?`<label>Cantidad de períodos<select name="count">${[2,3,4].map(value=>`<option value="${value}" ${value===count?'selected':''}>${value}</option>`).join('')}</select></label>
+      <label>Qué quieres comparar<select name="metric">${programmeMetrics.map(({label},index)=>`<option value="${index}" ${index===metricIndex?'selected':''}>${esc(label)}</option>`).join('')}</select></label>`:''}
+      </div><button class="primary">Ver período</button>
+    </form>
+    <article id="my-programme-document"><h2>Pulso Vital · ${programmeReportKinds[active]}</h2>
+      <p><strong>${esc(name)}</strong> · ${esc(periods[0].start)} a ${esc(periods.at(-1).end)}</p>
+      ${body}
+    </article></div>`);
+  dialog.scrollTop=0;
+}
+function showProgrammeSummaryReport() {
   const first=monday(selected);
   const dates=datesBetween(first,shift(first,6));
   const answers=state.trialAnswers;
@@ -1664,8 +1776,8 @@ function showMyProgrammeReport() {
   const choices=[...new Set(dates.map(key=>menuChoice(key)).filter(Boolean))];
   const menuKeys=choices.length?choices:Object.keys(menus);
   const measurements=measuredAt?Object.entries(day(measuredAt).measures||{}).filter(([,value])=>value!=null):[];
-  openDialog(`<div id="client-report-print" class="stack"><div class="row report-controls">${action('Guardar PDF','my-programme-print','','primary')}${action('Cerrar','close')}</div>
-    <article id="my-programme-document"><h2>Pulso Vital · Mi programa</h2><p><strong>${esc(name)}</strong> · ${esc(pretty(first))} a ${esc(pretty(dates.at(-1)))}</p>
+  openDialog(`<div id="client-report-print" class="stack"><div class="row report-controls">${action('Elegir informe','my-programme-report')}${action('Guardar PDF','my-programme-print','','primary')}${action('Cerrar','close')}</div>
+    <article id="my-programme-document"><h2>Pulso Vital · Resumen del programa</h2><p><strong>${esc(name)}</strong> · ${esc(pretty(first))} a ${esc(pretty(dates.at(-1)))}</p>
     ${isTrialAccount()?`<p>${esc(trialAccessText())}</p>`:''}
     <section class="report-day"><h3>Resultado y punto de partida</h3>
       ${bmi?.value!=null?`<p><strong>IMC: ${format(bmi.value)} kg/m² · ${esc(bmi.category)}</strong>. Indicador inicial para adultos.</p>`:'<p>Sin resultado de IMC para adultos registrado.</p>'}
@@ -2339,9 +2451,15 @@ document.addEventListener('submit',event=>{
     handleAccessForm(form,data);
     return;
   }
-  if(!account || (trialTestOnly() && form.id!=='trial-step')) return;
+  if(!account || (trialTestOnly() && !['trial-step','my-programme-report-filters'].includes(form.id))) return;
   if((intakeRequired()||(account.role==='client'&&state.intakeDraft?.editing))&&!['intake-step','intake-send'].includes(form.id)) return;
   switch(form.id) {
+    case 'my-programme-report-filters': {
+      const date=String(data.get('date')||'');
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<'1900-01-01'||dateKey(parseDate(date))!==date) return notify('Elige una fecha válida.');
+      showMyProgrammeReport(form.dataset.kind,{date,unit:data.get('unit'),count:Number(data.get('count')),metric:Number(data.get('metric'))});
+      return;
+    }
     case 'voice-preview': return speak(data.get('message'));
     case 'day-observation':
       editDay(form.dataset.date).observation=data.get('observation').trim();
@@ -2819,7 +2937,7 @@ document.addEventListener('click',async event=>{
     case 'report-day':selected=arg;reportRange='day';render();window.scrollTo(0,0);break;
     case 'open-sample-day':selected=arg;page='Hoy';render();window.scrollTo(0,0);break;
     case 'client-report':showClientReport(...arg.split('|'));break;
-    case 'my-programme-report':showMyProgrammeReport();break;
+    case 'my-programme-report':showMyProgrammeReport(arg);break;
     case 'my-programme-print':if(dialog.querySelector('#my-programme-document')) window.print();break;
     case 'report-print':if(account.role==='admin'&&dialog.querySelector('#client-report-print')) window.print();break;
     case 'client-tracking':openClientTracking(...arg.split('|'));break;
