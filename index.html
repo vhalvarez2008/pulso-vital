@@ -1410,7 +1410,9 @@ function intakeWizard() {
   const current=intakeSteps[index];
   const answers=intakeValues();
   const initial=index===1?firstRecordedWeight():null;
-  return `<section class="card ui-card trial-card intake-card"><p class="pill">Paso ${index+1} de ${intakeSteps.length+1}</p>
+  return `<section class="card ui-card trial-card intake-card">
+    ${state.intakeDraft?.editing&&state.intake?.submitted?`<div class="row intake-exit">${action('← Volver a Ficha','intake-cancel-edit')}</div>`:''}
+    <p class="pill">Paso ${index+1} de ${intakeSteps.length+1}</p>
     <h1>${current?.[0]||'Revisa y confirma'}</h1>
     <p>${index===0?'Tu coach necesita conocerte antes de preparar tu alimentación, tus sesiones y el seguimiento. Revisa los datos que aparecen y completa lo que falte.':current?'Puedes revisar y corregir tus respuestas antes de entregar la ficha.':'Revisa tus respuestas y lee cómo se guardan tus datos.'}</p>
     <progress value="${index+1}" max="${intakeSteps.length+1}" aria-label="Avance de la ficha"></progress>
@@ -2137,7 +2139,7 @@ function learningGuide() {
   return `<section class="card ui-card"><h2>Guía paso a paso</h2><div class="guide-route" aria-label="Ruta de uso">${[['Ficha','Ficha'],['Programa','Programa'],['Registro diario','Hoy'],['Informe','Progreso']].map(([label,page])=>action(label,'page',page)).join('')}</div>
   ${helpSteps('1. Llenar la ficha',[
     ['Abre Ficha','Escribe tu nombre, fecha de nacimiento, estatura y horas de sueño. Usa Dictar en los campos largos si tu navegador lo permite.'],
-    ['Guarda los datos','Toca Guardar ficha. En Test de evaluación inicial puedes añadir el peso, la disponibilidad y las limitaciones que quieras compartir.'],
+    ['Consulta o corrige tus datos','Abre Ficha de bienvenida para ver tus respuestas. Toca Corregir mi ficha para editarlas o Volver a Ficha para salir de la edición.'],
     ['Configura tus avisos','Añade recordatorios diarios, elige los días de los avisos de comida y activa el intervalo de agua si lo quieres. Toca Probar voz para comprobar el sonido con la app abierta.']
   ],'profile')}
   ${helpSteps('2. Preparar el programa',[
@@ -2183,6 +2185,8 @@ function render() {
     mobileNav.hidden=true;
     main.dataset.page='Bienvenida';
     main.innerHTML=intakeWizard();
+    const stepForm=main.querySelector('#intake-step');
+    if(stepForm&&state.intakeDraft?.editing) stepForm.dataset.initial=JSON.stringify([...new FormData(stepForm)]);
     return;
   }
   if(trialTestOnly()) {
@@ -3021,7 +3025,7 @@ document.addEventListener('click',async event=>{
     return;
   }
   if(!account || (trialTestOnly()&&!['logout','logout-confirm','close','trial-back','trial-restart','trial-open-program','trial-enter','my-programme-report','my-programme-download'].includes(command))) return;
-  if((intakeRequired()||(account.role==='client'&&state.intakeDraft?.editing))&&!['logout','logout-confirm','close','intake-notice','intake-back','intake-edit-step','intake-first-weight','intake-number-step'].includes(command)) return;
+  if((intakeRequired()||(account.role==='client'&&state.intakeDraft?.editing))&&!['logout','logout-confirm','close','intake-notice','intake-back','intake-edit-step','intake-first-weight','intake-number-step','intake-cancel-edit'].includes(command)) return;
   switch(command) {
     case 'trial-back':trialStep=Math.max(0,trialStep-1);render();break;
     case 'trial-restart':
@@ -3097,8 +3101,28 @@ document.addEventListener('click',async event=>{
       break;
     }
     case 'intake-reopen':
-      if(account.role==='client'&&!isTrialAccount()) {state.intakeDraft={step:intakeSteps.length,answers:{},editing:true,healthDraft:state.intake?.consent?.health};save();render();}
+      if(account.role==='client'&&!isTrialAccount()&&state.intake?.submitted) {
+        state.intakeDraft={step:intakeSteps.length,answers:{},editing:true,healthDraft:state.intake.consent?.health};
+        save();render();
+      }
       break;
+    case 'intake-cancel-edit': {
+      const draft=state.intakeDraft;
+      if(account.role!=='client'||!draft?.editing||!state.intake?.submitted) break;
+      const form=main.querySelector('#intake-step');
+      const changed=Object.entries(draft.answers||{}).some(([key,value])=>
+        String(value??'')!==String(state.intake.answers?.[key]??''))
+        || !!draft.healthDraft!==!!state.intake.consent?.health
+        || (form&&form.dataset.initial!==JSON.stringify([...new FormData(form)]));
+      if(changed&&!confirm('¿Volver a Ficha sin aplicar las correcciones de esta edición?')) break;
+      delete state.intakeDraft;
+      if(!save()) {state.intakeDraft=draft;break;}
+      page='Ficha';
+      render();
+      window.scrollTo(0,0);
+      main.querySelector('[data-action="intake-reopen"]')?.focus({preventScroll:true});
+      break;
+    }
     case 'logout':
       openDialog(`<section class="stack"><h2>¿Estás seguro de salir?</h2><div class="row">
         <button type="button" data-action="close" autofocus>No, continuar</button>
