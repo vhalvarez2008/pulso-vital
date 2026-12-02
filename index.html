@@ -1202,6 +1202,17 @@ function trialView() {
     ${question.kind==='weight'?`<label>Unidad<select name="unit"><option value="kg">Kilos (kg)</option><option value="lb" ${answers.unit==='lb'?'selected':''}>Libras (lb)</option></select></label>`:''}
     <div class="row">${trialStep?action('Atrás','trial-back'):''}<button class="primary">${trialStep===trialQuestions.length-1?'Ver resultado':'Continuar'}</button></div></form></section>`;
 }
+function assessedPlanCard(edit=false) {
+  const plan=state.assessedPlan||{};
+  const fields={food:'Alimentación y porciones en gramos',drinks:'Bebidas y alimentos que conviene limitar según la indicación recibida',movement:'Actividad indicada, alternativas y ejercicios que se deben evitar'};
+  if(edit) return `<section class="card ui-card accent-amber"><form id="assessed-plan" class="stack"><h2>Orientaciones del programa</h2><p>Transcribe las indicaciones revisadas por el profesional para este cliente.</p>
+    ${Object.entries(fields).map(([key,label])=>dictationField(label,`<textarea name="${key}" rows="2" maxlength="2000">${esc(plan[key])}</textarea>`)).join('')}
+    <label>Actividad revisada para el cliente<select name="activity"><option value="">Elegir recurso</option>${Object.entries(activityBank).map(([key,item])=>`<option value="${key}" ${key===plan.activity?'selected':''}>${item.name}</option>`).join('')}</select></label>
+    <label>Enlace de video revisado (opcional)<input name="video" type="url" maxlength="600" value="${esc(plan.video)}"></label><button class="primary">Guardar orientaciones en Programa</button></form></section>`;
+  if(!plan.date) return '';
+  return `<section class="card ui-card accent-amber"><h2>Orientaciones de mi programa</h2>${Object.entries(fields).filter(([key])=>plan[key]).map(([key,label])=>`<h3>${label}</h3><p class="assessment-text">${esc(plan[key])}</p>`).join('')}
+    ${plan.video?.startsWith('https://')?`<a href="${esc(plan.video)}" target="_blank" rel="noopener noreferrer">Ver video indicado por mi asesor</a>`:''}</section>`;
+}
 const intakeVersion='2026-12-02-local';
 const breakfastOptions=['Pan','Queso','Huevos cocidos','Huevos revueltos (revueltillo)','Avena','Fruta','Yogur','Tortilla','Café','Leche','Ninguno'];
 const sleepHourOptions=['4','5','6','7','8','9','10'];
@@ -2196,6 +2207,7 @@ function render() {
     main.innerHTML=trialView();
     return;
   }
+  const content=({Hoy:today,Programa:programme,Rutina:routinePage,Progreso:progress,Ficha:profile,Clientes:clientPanel,Ayuda:help})[page]();
   nav.hidden=false;
   mobileNav.hidden=false;
   const oldPage=main.dataset.page;
@@ -2209,7 +2221,7 @@ function render() {
   mobileNav.innerHTML = [['Hoy','⌂'],['Rutina','◷'],['Progreso','↗'],['Programa','▦']].map(([section,icon])=>
     `<button type="button" data-action="page" data-arg="${section}" aria-current="${section===page?'page':'false'}"><span class="nav-icon" aria-hidden="true">${icon}</span><span class="nav-label">${section==='Programa'?'Mi programa':section}</span></button>`).join('');
   const scope = client ? `<div class="client-context">Ficha de <strong>${esc(client.name)}</strong> · ${account?.role==='client'?'Acceso de cliente':`<a href="${esc(clientLink(null,'Clientes'))}">Volver a Clientes</a>${client.sample?' · Registros ficticios':' · '+action('Simular una semana','sample-week',client.id)}`}</div>` : '';
-  main.innerHTML = scope+({Hoy:today,Programa:programme,Rutina:routinePage,Progreso:progress,Ficha:profile,Clientes:clientPanel,Ayuda:help})[page]();
+  main.innerHTML = scope+content;
   if(oldPage!==page && typeof main.animate==='function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     main.animate([{opacity:.65,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:210,easing:'ease-out'});
   }
@@ -3159,13 +3171,21 @@ document.addEventListener('click',async event=>{
       </form>`);
       break;
     }
-    case 'page':
-      if(arg==='Clientes'&&account.role!=='admin') break;
+    case 'page': {
+      if(!sections.includes(arg)||(arg==='Clientes'&&account.role!=='admin')) break;
+      const previous=page;
       page=arg;
-      render();
+      try {render();}
+      catch(error) {
+        page=previous;
+        console.error(error);
+        notify('No se pudo abrir esta sección.');
+        break;
+      }
       window.scrollTo(0,0);
       if(button.closest('#mobile-nav')) mobileNav.querySelector('[aria-current=page]')?.focus({preventScroll:true});
       break;
+    }
     case 'report-day':selected=arg;reportRange='day';render();window.scrollTo(0,0);break;
     case 'open-sample-day':selected=arg;page='Hoy';render();window.scrollTo(0,0);break;
     case 'client-report':showClientReport(...arg.split('|'));break;
