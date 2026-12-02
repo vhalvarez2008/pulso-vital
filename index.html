@@ -240,6 +240,7 @@ small{font-size:.9rem}
 }
 </style>
 <style>#intro.farewell .load-fill{animation-duration:2.2s}</style>
+<style>.programme-summary progress{display:block;width:100%;height:16px;accent-color:var(--pv-forest)}.programme-summary .received-answers .empty{background:var(--pv-wash)}</style>
 </head>
 <body>
 <section id="intro" hidden aria-label="Bienvenida"><div class="intro-content"><div class="brand-mark intro-logo" aria-hidden="true"></div><h1 id="welcome">¡Bienvenido!</h1><p class="intro-name">Pulso Vital</p><p id="intro-message">Cuida tu salud. Avanza a tu ritmo.</p><div class="load-track" aria-hidden="true"><div class="load-fill"></div></div></div></section>
@@ -283,7 +284,7 @@ function showIntro() {
 const meals = {'Desayuno':'07:30','Media mañana':'10:30','Almuerzo':'13:00','Media tarde':'16:00','Merienda':'19:30'};
 const measured = ['Cintura','Pecho / tórax','Brazo derecho','Muslo derecho','Cuello'];
 const poses = ['Frente','Espalda','Perfil izquierdo','Perfil derecho'];
-const sections = ['Hoy','Programa','Rutina','Progreso','Ficha','Clientes','Ayuda'];
+const sections = ['Hoy','Rutina','Progreso','Ficha','Clientes','Ayuda','Programa'];
 const catalogue = {
   'Pan integral':247,'Jamón de pavo':110,'Huevo cocido':155,'Verde cocido':116,'Queso fresco':270,
   'Pollo cocido':165,'Arroz cocido':130,'Frijol cocido':127,'Lenteja cocida':116,'Aguacate':160,
@@ -522,7 +523,8 @@ function programme() {
   ${assessedPlanCard()}
   ${isTrialAccount()?trialProgrammeResources(state.trialAnswers||{}):''}
   <section class="card ui-card"><div class="row between"><h2>Ejercicios del programa</h2>${action('Abrir Rutina','page','Rutina')}</div>
-    ${routines.slice(0,3).map(([title])=>`<details class="programme-fold" data-fold="edit-${esc(title)}"><summary>${esc(title)}</summary><div class="fold-content">${routines.map(([session],index)=>session===title?`<div class="row between meal"><strong>${esc(routineAt(index)[1])}</strong>${action('Editar ejercicio','exercise-edit',index)}</div>`:'').join('')}</div></details>`).join('')}</section>`;
+    ${routines.slice(0,3).map(([title])=>`<details class="programme-fold" data-fold="edit-${esc(title)}"><summary>${esc(title)}</summary><div class="fold-content">${routines.map(([session],index)=>session===title?`<div class="row between meal"><strong>${esc(routineAt(index)[1])}</strong>${action('Editar ejercicio','exercise-edit',index)}</div>`:'').join('')}</div></details>`).join('')}</section>
+  ${myProgrammeSummary()}`;
 }
 function routineAt(index,record=state) {
   const base=routines[index];
@@ -1489,7 +1491,9 @@ const enrollmentTypes={
   'trial-5':{label:'Prueba de 5 días',days:5},
   'plan-1':{label:'Programa de 1 mes',months:1,price:100},
   'plan-3':{label:'Programa de 3 meses',months:3,price:150},
-  'plan-6':{label:'Programa de 6 meses',months:6,price:200}
+  'plan-6':{label:'Programa de 6 meses',months:6,price:200},
+  'plan-9':{label:'Programa de 9 meses',months:9},
+  'plan-12':{label:'Programa de 1 año',months:12}
 };
 let enrollmentFilter='';
 function enrollmentEnd(enrollment) {
@@ -1502,6 +1506,50 @@ function enrollmentEnd(enrollment) {
   date.setMonth(date.getMonth()+type.months);
   date.setDate(Math.min(dayOfMonth,new Date(date.getFullYear(),date.getMonth()+1,0).getDate()));
   return dateKey(date);
+}
+const elapsedDays=(first,last)=>(Date.parse(last)-Date.parse(first))/86400000;
+function programmeTimeline(enrollment,today=dateKey()) {
+  const end=enrollmentEnd(enrollment);
+  if(!end) return null;
+  const total=elapsedDays(enrollment.start,end);
+  const elapsed=Math.max(0,Math.min(total,elapsedDays(enrollment.start,today)));
+  return {total,elapsed,remaining:total-elapsed,percent:Math.floor(elapsed/total*100),last:shift(end,-1),end};
+}
+function programmeWeight(enrollment,record=state,today=dateKey()) {
+  const end=enrollmentEnd(enrollment);
+  const dates=Object.keys(record.days||{}).sort().filter(key=>{
+    const weight=Number(record.days[key]?.weight);
+    return key<=today && (!end||key>=enrollment.start&&key<end) && weight>=1&&weight<=700;
+  });
+  const answers=record.intake?.answers;
+  const initial=dates[0];
+  const latest=dates.at(-1);
+  const kilos=(value,unit)=>value==null||String(value).trim()===''?NaN:Number(value)*(unit==='lb'?.45359237:1);
+  const reported=[kilos(answers?.weight,answers?.weightUnit),Number(record.assessment?.weight),kilos(record.intakePrefill?.weight,record.intakePrefill?.unit),kilos(record.trialAnswers?.weight,record.trialAnswers?.unit)]
+    .find(value=>value>=1&&value<=700);
+  const baseline=initial?Number(record.days[initial].weight):reported;
+  const loss=kilos(answers?.goalWeight,answers?.goalUnit);
+  const desired=Number.isFinite(loss)?loss:kilos(record.assessment?.goal,'kg');
+  return {baseline,initial,latest,target:baseline!=null&&desired>=0&&desired<baseline?baseline-desired:null,
+    change:baseline!=null&&latest?baseline-Number(record.days[latest].weight):null};
+}
+function myProgrammeSummary() {
+  const enrollment=client?.enrollment;
+  const time=programmeTimeline(enrollment);
+  const weight=programmeWeight(enrollment);
+  const change=weight.change==null?'Sin pesajes del plan':weight.change<0?format(-weight.change)+' kg de aumento':format(weight.change)+' kg menos';
+  return `<section class="card ui-card programme-summary"><h2>Mi programa</h2>
+    ${time?`<h3>${enrollmentTypes[enrollment.type].label}</h3><dl class="received-answers">
+      <div class="empty"><dt>Inicio</dt><dd>${esc(pretty(enrollment.start))} · ${enrollment.start.slice(0,4)}</dd></div>
+      <div class="empty"><dt>Último día del programa</dt><dd>${esc(pretty(time.last))} · ${time.last.slice(0,4)}</dd></div>
+    </dl><label>Avance por días · ${time.percent}%<progress value="${time.elapsed}" max="${time.total}">${time.percent}%</progress></label>
+    <p>${time.elapsed} de ${time.total} días transcurridos · <strong>${time.remaining} días restantes</strong></p>`:
+    '<p class="muted">Todavía no hay un plan asignado. El administrador puede elegir una modalidad y su fecha de inicio en Clientes.</p>'}
+    <div class="received-answers"><article class="empty"><h3>Peso inicial</h3><p>${weight.baseline==null?'Por registrar':format(weight.baseline)+' kg'}</p>
+    ${weight.initial?`<small>${esc(pretty(weight.initial))}</small>`:weight.baseline!=null?'<small>Declarado en tu evaluación</small>':''}</article>
+    <article class="empty"><h3>Peso meta</h3><p>${weight.target==null?'Por definir en la ficha':format(weight.target)+' kg'}</p></article>
+    <article class="empty"><h3>Cambio desde el inicio</h3><p>${change}</p>${weight.latest?`<small>Último pesaje: ${esc(pretty(weight.latest))}</small>`:''}</article></div>
+  </section>`;
 }
 function enrollmentSummary(item,key=dateKey()) {
   const plan=item.enrollment;
@@ -1631,9 +1679,9 @@ function render() {
   const version = ++renderVersion;
   main.dataset.page = page;
   const visibleSections=sections.filter(section=>account?.role!=='client'||section!=='Clientes');
-  nav.innerHTML = visibleSections.map(section=>`<button type="button" data-action="page" data-arg="${section}" aria-current="${section===page}">${section}</button>`).join('');
-  mobileNav.innerHTML = [['Hoy','⌂'],['Programa','▦'],['Rutina','◷'],['Progreso','↗']].map(([section,icon])=>
-    `<button type="button" data-action="page" data-arg="${section}" aria-current="${section===page?'page':'false'}"><span aria-hidden="true">${icon}</span>${section}</button>`).join('');
+  nav.innerHTML = visibleSections.map(section=>`<button type="button" data-action="page" data-arg="${section}" aria-current="${section===page}">${section==='Programa'?'Mi programa':section}</button>`).join('');
+  mobileNav.innerHTML = [['Hoy','⌂'],['Rutina','◷'],['Progreso','↗'],['Programa','▦']].map(([section,icon])=>
+    `<button type="button" data-action="page" data-arg="${section}" aria-current="${section===page?'page':'false'}"><span aria-hidden="true">${icon}</span>${section==='Programa'?'Mi programa':section}</button>`).join('');
   const scope = client ? `<div class="client-context">Ficha de <strong>${esc(client.name)}</strong> · ${account?.role==='client'?'Acceso de cliente':`<a href="${esc(clientLink(null,'Clientes'))}">Volver a Clientes</a>${client.sample?' · Registros ficticios':' · '+action('Simular una semana','sample-week',client.id)}`}</div>` : '';
   main.innerHTML = scope+({Hoy:today,Programa:programme,Rutina:routinePage,Progreso:progress,Ficha:profile,Clientes:clientPanel,Ayuda:help})[page]();
   if(oldPage!==page && typeof main.animate==='function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
