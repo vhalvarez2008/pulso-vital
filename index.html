@@ -960,7 +960,6 @@ function reportDates() {
   return datesBetween(dateKey(start),selected);
 }
 const weightTrend={label:'Peso',unit:'kg',read:record=>record.weight};
-const waistTrend={label:'Cintura',unit:'cm',read:record=>record.measures?.Cintura};
 const trendColors=['#267459','#3d63a4','#946028','#7956a8'];
 function dailyTrendPoints(dates,metric) {
   return dates.flatMap((key,index)=>{
@@ -1870,10 +1869,11 @@ function showClientReport(id,first) {
   <label>Hasta<input name="end" type="date" required value="${esc(shift(first,6))}"></label></div>
   <div class="row">${action('Cancelar','close')}<button class="primary">Ver informe</button></div></form>`);
 }
-const programmeReportKinds={food:'Comidas de la semana',body:'Peso y medidas',charts:'Gráficos comparativos',summary:'Resumen del programa'};
+const programmeReportKinds={food:'Comidas de la semana',weight:'Peso',measures:'Medidas corporales',charts:'Gráficos comparativos',summary:'Resumen del programa'};
+const bodyMetrics=measured.map(label=>({label,unit:'cm',read:record=>record.measures?.[label]}));
 const programmeMetrics=[
   weightTrend,
-  ...measured.map(label=>({label,unit:'cm',read:record=>record.measures?.[label]})),
+  ...bodyMetrics,
   {label:'Agua registrada',unit:'mL',read:record=>record.water},
   {label:'Ejercicios realizados',unit:'ejercicios',read:record=>{
     const logged=Object.values(record.training||{});
@@ -1882,10 +1882,10 @@ const programmeMetrics=[
   {label:'Tiempo de actividad',unit:'min',read:record=>record.activities?.length
     ?record.activities.reduce((sum,item)=>sum+(Number(item.seconds)||0),0)/60:null}
 ];
-function programmePeriods(date,unit,count=1) {
+function programmePeriods(date,unit,count=1,fromStart=false) {
   const anchor=parseDate(date);
   return Array.from({length:count},(_,index)=>{
-    const offset=index-count+1;
+    const offset=fromStart?index:index-count+1;
     if(unit==='month') {
       const start=new Date(anchor.getFullYear(),anchor.getMonth()+offset,1,12);
       const end=new Date(start.getFullYear(),start.getMonth()+1,0,12);
@@ -1912,26 +1912,12 @@ function reportFoodWeek(period) {
     </section>`;
   }).join('');
 }
-function reportBodyPeriod(period) {
-  const dates=datesBetween(period.start,period.end);
-  const rows=dates.map(key=>{
-    const record=day(key);
-    const measures=Object.entries(record.measures||{}).filter(([,value])=>value!=null);
-    if(record.weight==null&&!measures.length) return '';
-    return `<section class="report-day"><h3>${esc(pretty(key))}</h3>
-      ${record.weight==null?'':`<p><strong>Peso:</strong> ${format(record.weight)} kg</p>`}
-      ${measures.length?`<ul>${measures.map(([label,value])=>`<li>${esc(label)} · ${format(value)} cm</li>`).join('')}</ul>`:''}
-    </section>`;
-  }).join('');
-  return `<section class="report-day"><h3>Evolución diaria del peso</h3>${weightChart(dates)}</section>
-  <section class="report-day"><h3>Evolución de la cintura</h3>${weightChart(dates,[],waistTrend)}</section>
-  ${rows?`<h3>Registros por fecha</h3>${rows}`:'<p>Sin pesajes ni medidas registrados en este período.</p>'}`;
-}
-function reportComparisonChart(periods,metric,unit) {
+function reportComparisonChart(periods,metric,unit,weeklyControl=false) {
   const monthly=unit==='month';
   const rows=periods.map((period,index)=>{
     const dates=datesBetween(period.start,period.end);
-    const points=dailyTrendPoints(dates,metric);
+    const samples=dailyTrendPoints(dates,metric);
+    const points=weeklyControl&&!monthly?samples.slice(-1):samples;
     const average=points.length?points.reduce((sum,point)=>sum+point.value,0)/points.length:null;
     const name=(monthly?'Mes ':'Semana ')+(index+1);
     return {...period,dates,points,average,name,color:trendColors[index]};
@@ -1942,18 +1928,30 @@ function reportComparisonChart(periods,metric,unit) {
   const combinedLabels=monthly?[0,7,14,21,longest.length-1].map(index=>({index,label:String(index+1)})):
     ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'].map((label,index)=>({index,label}));
   return `<h3>${esc(metric.label)} · evolución por ${monthly?'mes':'semana'}</h3>
-    <p>Cada punto representa un registro diario. Los períodos usan la misma escala vertical. Los días sin registros no tienen puntos.</p>
+    <p>${weeklyControl?(monthly?'Se muestran los controles guardados en cada mes, incluidos los del fin de semana.':'En cada semana, de lunes a domingo, se muestra el último control guardado de esta medida.'):'Cada punto representa un registro diario.'} Se usa la misma escala en todos los gráficos.</p>
     ${rows.map(row=>`<section class="trend-panel" data-pdf-chart>
       <h3>${row.name} · ${esc(range(row))}</h3>
-      ${trendLineChart(row.dates,[row],metric,{scale,showValues:row.points.length<=7})}
-      ${row.points.length?`<p class="trend-summary">Promedio: ${format(row.average)} ${metric.unit} · ${row.points.length} ${row.points.length===1?'día con registros':'días con registros'}.</p>`:''}
+      ${row.points.length||!weeklyControl?trendLineChart(row.dates,[row],metric,{scale,showValues:row.points.length<=7}):
+        `<p class="muted">${row.end>=dateKey()?'Control semanal pendiente para este período.':'Este período no tiene un control de esta medida guardado.'}</p>`}
+      ${row.points.length?weeklyControl&&!monthly?`<p class="trend-summary">Control del ${esc(programmeDateLabel(row.points[0].key))}.</p>`:
+        `<p class="trend-summary">Promedio: ${format(row.average)} ${metric.unit} · ${row.points.length} ${row.points.length===1?'día con registros':'días con registros'}.</p>`:''}
     </section>`).join('')}
     ${rows.length>1?`<section class="trend-panel" data-pdf-chart="combined">
       <h3>${monthly?'Todos los meses juntos':'Todas las semanas juntas'}</h3>
-      <p>${monthly?'Las líneas se alinean por día del mes.':'Las líneas se alinean de lunes a domingo.'}</p>
-      ${trendLineChart(longest,rows,metric,{scale,labels:combinedLabels})}
-      <div class="trend-legend">${rows.map(row=>`<p data-pdf-color="${row.color}"><span style="--trend-color:${row.color}" aria-hidden="true"></span>${row.name} · ${esc(range(row))}${row.points.length?'':' · Sin registros'}</p>`).join('')}</div>
+      ${weeklyControl?measurementTimeline(rows,metric,scale):`
+        <p>${monthly?'Las líneas se alinean por día del mes.':'Las líneas se alinean de lunes a domingo.'}</p>
+        ${trendLineChart(longest,rows,metric,{scale,labels:combinedLabels})}
+        <div class="trend-legend">${rows.map(row=>`<p data-pdf-color="${row.color}"><span style="--trend-color:${row.color}" aria-hidden="true"></span>${row.name} · ${esc(range(row))}${row.points.length?'':' · Sin registros'}</p>`).join('')}</div>`}
     </section>`:''}`;
+}
+function measurementTimeline(rows,metric,scale) {
+  const dates=datesBetween(rows[0].start,rows.at(-1).end);
+  const points=rows.flatMap(row=>row.points).map(point=>({...point,index:dates.indexOf(point.key)}));
+  const latest=latestBodyMeasures()[metric.label];
+  const latestOutside=latest&&(latest.date<dates[0]||latest.date>dates.at(-1));
+  return `<p>Evolución por fecha de control.</p>
+    ${trendLineChart(dates,[{points,color:trendColors[0]}],metric,{scale,showValues:points.length<=7})}
+    ${latestOutside?`<p>Última medida guardada fuera del período: ${format(latest.value)} cm · ${esc(programmeDateLabel(latest.date))}.</p>`:''}`;
 }
 function showMyProgrammeReport(kind='',options={}) {
   if(kind==='summary') return showProgrammeSummaryReport();
@@ -1965,22 +1963,27 @@ function showMyProgrammeReport(kind='',options={}) {
     dialog.scrollTop=0;
     return;
   }
-  const anchor=options.date||selected;
-  const unit=active==='food'?'week':options.unit==='month'?'month':'week';
-  const count=active==='charts'&&[1,2,3,4].includes(options.count)?options.count:active==='charts'?4:1;
-  const metricIndex=programmeMetrics[options.metric]?Number(options.metric):0;
-  const periods=programmePeriods(anchor,unit,count);
+  const food=active==='food';
+  const fromStart=active==='weight'||active==='measures';
+  const anchor=options.date||(fromStart?shift(dateKey(),-7):selected);
+  const unit=!food&&options.unit==='month'?'month':'week';
+  const count=food?1:[1,2,3,4].includes(options.count)?options.count:fromStart?2:4;
+  const metrics=active==='measures'?bodyMetrics:programmeMetrics;
+  const metricIndex=metrics[options.metric]?Number(options.metric):0;
+  const periods=programmePeriods(anchor,unit,count,fromStart);
   const name=state.profile.name||client?.name||'Mi registro';
-  const body=active==='food'?reportFoodWeek(periods[0]):active==='body'?reportBodyPeriod(periods[0]):reportComparisonChart(periods,programmeMetrics[metricIndex],unit);
+  const body=food?reportFoodWeek(periods[0]):reportComparisonChart(periods,active==='weight'?weightTrend:metrics[metricIndex],unit,active==='measures');
   openDialog(`<div id="client-report-print" class="stack">
     <div class="row report-controls">${action('Elegir informe','my-programme-report')}${action('Descargar PDF','my-programme-download','','primary')}${action('Cerrar','close')}</div>
     <form id="my-programme-report-filters" class="stack report-controls" data-kind="${active}">
       <div class="fields">
-      <label>${active==='charts'?'Fecha del último período':'Elige una fecha del período'}<input type="date" name="date" required value="${esc(anchor)}"></label>
-      ${active==='food'?'':`<label>Período<select name="unit"><option value="week">Semanas</option><option value="month" ${unit==='month'?'selected':''}>Meses</option></select></label>`}
-      ${active==='charts'?`<label>Cantidad de períodos<select name="count">${[1,2,3,4].map(value=>`<option value="${value}" ${value===count?'selected':''}>${value}</option>`).join('')}</select></label>
-      <label>Qué quieres comparar<select name="metric">${programmeMetrics.map(({label},index)=>`<option value="${index}" ${index===metricIndex?'selected':''}>${esc(label)}</option>`).join('')}</select></label>`:''}
-      </div><button class="primary">${active==='charts'?'Ver gráficos':'Ver período'}</button>
+      <label>${food?'Elige una fecha de la semana':fromStart?'Fecha del primer período':'Fecha del último período'}<input type="date" name="date" required value="${esc(anchor)}"></label>
+      ${food?'':`<label>Período<select name="unit"><option value="week">Semanas</option><option value="month" ${unit==='month'?'selected':''}>Meses</option></select></label>
+      <label>Cantidad de períodos<select name="count">${[1,2,3,4].map(value=>`<option value="${value}" ${value===count?'selected':''}>${value}</option>`).join('')}</select></label>`}
+      ${['charts','measures'].includes(active)?`<label>${active==='measures'?'Medida':'Dato para comparar'}<select name="metric">${metrics.map(({label},index)=>`<option value="${index}" ${index===metricIndex?'selected':''}>${esc(label)}</option>`).join('')}</select></label>`:''}
+      </div>
+      ${fromStart?'<small>Elige cualquier fecha de la primera semana o mes. Los demás períodos se agregan hacia adelante.</small>':active==='charts'?'<small>Compara diferentes períodos sobre el mismo eje. Puedes elegir, por ejemplo, agua o actividad.</small>':''}
+      <button class="primary">${food?'Ver semana':'Ver gráficos'}</button>
     </form>
     <article id="my-programme-document" data-report="${active}" data-period="${esc(periods[0].start)}_${esc(periods.at(-1).end)}"><h2>Pulso Vital · ${programmeReportKinds[active]}</h2>
       <p><strong>${esc(name)}</strong> · ${esc(periods[0].start)} a ${esc(periods.at(-1).end)}</p>
@@ -1994,7 +1997,7 @@ function downloadProgrammeReport() {
   const ReportPDF=window.jspdf?.jsPDF;
   if(!ReportPDF||typeof programmeReportPdf!=='function') return notify('El generador de PDF no se cargó. Vuelve a abrir Pulso Vital con internet.');
   try {
-    const kinds={food:'comidas',body:'peso-y-medidas',charts:'graficos',summary:'resumen',trend:'evolucion-peso'};
+    const kinds={food:'comidas',weight:'peso',measures:'medidas',charts:'graficos',summary:'resumen',trend:'evolucion-peso'};
     const kind=kinds[article.dataset.report]||'informe';
     const document=programmeReportPdf(ReportPDF,article);
     document.save(`pulso-vital-${kind}-${article.dataset.period}.pdf`);
