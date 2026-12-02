@@ -995,13 +995,37 @@ function firstRecordedWeight(record=state) {
   });
   return date?{date,kg:Number(record.days[date].weight)}:null;
 }
+function initialBodyFields(values={}) {
+  return `<fieldset class="meal-weekdays"><legend>Peso y estatura para la primera revisión (opcional)</legend><div class="identity-fields">
+    <label>Peso que reportó el cliente<input name="initialWeight" inputmode="decimal" value="${esc(values.weight)}" placeholder="Ejemplo: 143,20"></label>
+    <label>Unidad<select name="initialUnit"><option value="kg">Kilogramos (kg)</option><option value="lb" ${values.unit==='lb'?'selected':''}>Libras (lb)</option></select></label>
+    <label>Estatura<input name="initialHeight" inputmode="decimal" value="${esc(values.height)}" placeholder="180 o 1.80"></label>
+    <small>El cliente revisará estos datos al entrar. Si dejas un campo vacío, podrá completarlo.</small>
+  </div></fieldset>`;
+}
+function readInitialBody(data) {
+  const rawWeight=String(data.get('initialWeight')||'').trim();
+  const rawHeight=String(data.get('initialHeight')||'').trim();
+  const weight=decimalInput(rawWeight);
+  const unit=data.get('initialUnit')==='lb'?'lb':'kg';
+  const height=rawHeight?parseTrialHeight(rawHeight):null;
+  if(rawWeight&&!(weight>0&&weight*(unit==='lb'?.45359237:1)<=700)) {
+    notify('Revisa el peso inicial. Escribe solo el número, por ejemplo 143,20.');
+    return null;
+  }
+  if(rawHeight&&!(height>=30&&height<=300)) {
+    notify('Revisa la estatura. Puedes escribir 180, 1.80 o 1,80.');
+    return null;
+  }
+  return {weight,unit,height};
+}
 function intakeValues() {
   const profile=state.profile;
   const names=(profile.name||client?.name||'').trim().split(/\s+/);
   const accountEmail=account?.username?.includes('@')?account.username:'';
   const split=names.length>=4?names.length-2:1;
   return {first:profile.first??names.slice(0,split).join(' '),last:profile.last??names.slice(split).join(' '),email:profile.email||accountEmail,phone:profile.phone,born:profile.born,
-    height:profile.height,sleep:profile.sleep,weight:firstRecordedWeight()?.kg??state.assessment?.weight,weightUnit:'kg',goalUnit:'kg',...state.intake?.answers,...state.intakeDraft?.answers};
+    height:state.intakePrefill?.height??profile.height,sleep:profile.sleep,weight:state.intakePrefill?.weight??firstRecordedWeight()?.kg??state.assessment?.weight,weightUnit:state.intakePrefill?.weight!=null?state.intakePrefill.unit:'kg',goalUnit:'kg',...state.intake?.answers,...state.intakeDraft?.answers};
 }
 function intakeControl([key,label,type,required],answers) {
   const value=answers[key];
@@ -1092,7 +1116,7 @@ function profile() {
   <section class="card ui-card"><form id="profile" class="stack"><h2>${viewingClient?'Datos de la ficha':'Evaluación inicial'}</h2>
   <div class="identity-fields">${Object.entries(fields).map(([key,label])=>['objective','health','habits'].includes(key)
     ? dictationField(label,`<textarea name="${key}" rows="3">${esc(state.profile[key])}</textarea>`)
-    : `<label>${label}<input name="${key}" type="${key==='born'?'date':key==='email'?'email':key==='phone'?'tel':['height','sleep'].includes(key)?'number':'text'}" ${['height','sleep'].includes(key)?'min="0" step="0.1"':''} value="${esc((['first','last'].includes(key)?names[key]:state.profile[key]))}"></label>`).join('')}</div><button class="primary">Guardar ficha</button></form></section>${viewingClient?'</details>':''}
+    : `<label>${label}<input name="${key}" type="${key==='born'?'date':key==='email'?'email':key==='phone'?'tel':['height','sleep'].includes(key)?'number':'text'}" ${['height','sleep'].includes(key)?'min="0" step="0.1"':''} value="${esc((['first','last'].includes(key)?names[key]:state.profile[key]))}"></label>`).join('')}</div>${viewingClient?initialBodyFields(state.intakePrefill):''}<button class="primary">Guardar ficha</button></form></section>${viewingClient?'</details>':''}
   ${viewingClient?'':isTrialAccount()?`<section class="card"><h2>Test de prueba</h2><p>${esc(trialAccessText())}</p>${action('Ver resultado del test','trial-show-result')}</section>`:assessmentCard()}
   ${account?.role==='admin'?assessedPlanCard(true)+advisorNotes():''}
   ${account?.role==='client'&&!isTrialAccount()? `<section class="card"><h2>Ficha de bienvenida</h2>${action('Corregir mi ficha','intake-reopen')} ${action('Términos de uso','intake-notice','terms')} ${action('Política de privacidad','intake-notice','privacy')}</section>`:''}
@@ -1984,6 +2008,8 @@ document.addEventListener('submit',event=>{
       if(account.role!=='admin'||form.dataset.saving==='true') return;
       const name=data.get('name').trim();
       if(!name) return notify('Escribe el nombre del cliente.');
+      const body=readInitialBody(data);
+      if(!body) return;
       const submit=form.querySelector('button[type=submit]');
       const type=data.get('enrollment');
       const item={id:crypto.randomUUID(),name,archived:false,enrollment:Object.hasOwn(enrollmentTypes,type)?{type,start:data.get('start')}:null};
@@ -2002,6 +2028,7 @@ document.addEventListener('submit',event=>{
       storageKey=clientKey(item.id);
       state=blank();
       state.profile={name};
+      state.intakePrefill=body;
       selected=dateKey();
       comparison='';
       page='Ficha';
@@ -2107,7 +2134,14 @@ document.addEventListener('submit',event=>{
       update('Orientaciones disponibles en Programa.');
       return;
     case 'profile': {
-      const profile={...state.profile,...Object.fromEntries(data)};
+      const changes=Object.fromEntries(data);
+      let body;
+      if(account.role==='admin'&&client&&data.has('initialUnit')) {
+        body=readInitialBody(data);
+        if(!body) return;
+        for(const key of ['initialWeight','initialUnit','initialHeight']) delete changes[key];
+      }
+      const profile={...state.profile,...changes};
       profile.name=[profile.first,profile.last].map(value=>String(value||'').trim()).filter(Boolean).join(' ');
       if(client) {
         const name=profile.name.trim();
@@ -2116,6 +2150,7 @@ document.addEventListener('submit',event=>{
         client.name=name;
       }
       state.profile=profile;
+      if(body) state.intakePrefill=body;
       break;
     }
     case 'note-edit':
@@ -2379,7 +2414,7 @@ document.addEventListener('click',async event=>{
       break;
     }
     case 'new-client':
-      openDialog(`<form id="new-client" class="stack"><h2>Añadir cliente</h2><label>Nombre completo<input name="name" maxlength="140" required></label>${enrollmentFields()}<div class="row">${action('Cancelar','close')}<button class="primary" type="submit">Crear ficha</button></div></form>`);
+      openDialog(`<form id="new-client" class="stack"><h2>Añadir cliente</h2><label>Nombre completo<input name="name" maxlength="140" required></label>${enrollmentFields()}${initialBodyFields()}<div class="row">${action('Cancelar','close')}<button class="primary" type="submit">Crear ficha</button></div></form>`);
       break;
     case 'archive-client':
       if(persistClients(clients.map(item=>item.id===arg?{...item,archived:!item.archived}:item))) render();
