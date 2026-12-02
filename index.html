@@ -150,6 +150,62 @@ button:hover,.button-link:hover{box-shadow:0 2px 8px #1f3f2719}
 .pose-person{position:relative;display:block;width:37%;height:85%;opacity:.72;background:#e6ffee;clip-path:polygon(40% 24%,60% 24%,70% 31%,88% 64%,77% 68%,64% 44%,67% 65%,65% 100%,55% 100%,50% 70%,45% 100%,35% 100%,33% 65%,36% 44%,23% 68%,12% 64%,30% 31%);overflow:visible}.pose-guide::before{content:"";position:absolute;top:8%;width:12%;aspect-ratio:1;border-radius:50%;background:#e6ffeeae}.pose-guide:has([data-position="2"]) .pose-person,.pose-guide:has([data-position="3"]) .pose-person{width:24%}
 .pose-guide:has([data-position="2"])::before{transform:translateX(-13%)}.pose-guide:has([data-position="3"])::before{transform:translateX(13%)}.pose-orientation{position:absolute;bottom:2%;color:#102a21;background:#e6ffee;padding:2px 6px;border-radius:5px;font-weight:700;font-size:.75rem}#account-greeting{font-size:.88rem;font-weight:650;overflow-wrap:anywhere}.camera-preview{display:block;max-width:100%;max-height:48vh;object-fit:contain;margin:auto;border-radius:10px}.measure-step{display:grid;gap:6px}
 </style>
+<style>
+:root{
+  --pv-forest:#244f40;
+  --pv-white:#fff;
+  --pv-lime:#dff2c9;
+  --pv-wash:color-mix(in srgb,var(--pv-lime) 38%,var(--pv-white));
+  --pv-border:color-mix(in srgb,var(--pv-forest) 19%,var(--pv-white));
+  --ink:var(--pv-forest);--green:var(--pv-forest);--white:var(--pv-white);--line:var(--pv-border);
+  color:var(--pv-forest);background:var(--pv-wash)
+}
+header,.card,.login-layout,.login-card{background:var(--pv-white)}
+.brand-mark,.intro-logo,.load-fill,.hero button{background:var(--pv-lime)}
+.primary,.login-card .primary{background:var(--pv-forest);border-color:var(--pv-forest);color:var(--pv-white)}
+button.primary:hover{background:#183d30;border-color:#183d30}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid var(--pv-forest);outline-offset:3px}
+.hero,.section-banner,.section-banner.tracking,.section-banner.profile,.section-banner.help,.section-banner.clients{background:var(--pv-forest);color:var(--pv-white)}
+.hero p,.section-banner p{color:var(--pv-lime)}
+.nav button[aria-current=true],.mobile-nav button[aria-current=page],.guide-route button{background:var(--pv-lime);color:var(--pv-forest);border-color:var(--pv-lime)}
+.ui-card,.programme-card{border-top-color:var(--pv-lime)}
+.ui-card h2,.ui-card .stat,.programme-card h2,.pose-card h3,.price-grid strong{color:var(--pv-forest)}
+.week-choice,.today-meal,.pose-card,.price-grid .empty,.trial-choices label,.guide-topic,.client-row,.tracking-exercises{background:var(--pv-wash);border-color:var(--pv-border)}
+.programme-fold>summary{color:var(--pv-forest);background:var(--pv-wash)}
+.programme-fold[open]>summary{background:var(--pv-lime)}
+.trial-card{border:1px solid var(--pv-border);border-top:6px solid var(--pv-lime);box-shadow:0 14px 40px #244f4014}
+.trial-card>.pill{display:inline-block;background:var(--pv-lime);font-weight:700;color:var(--pv-forest)}
+.trial-card progress{accent-color:var(--pv-forest);background:var(--pv-lime);border:0;border-radius:999px;overflow:hidden}
+.trial-card progress::-webkit-progress-bar{background:var(--pv-lime)}
+.trial-card progress::-webkit-progress-value{background:var(--pv-forest)}
+.trial-card progress::-moz-progress-bar{background:var(--pv-forest)}
+.trial-card input,.trial-card select,.trial-card textarea{background:var(--pv-white);border-color:var(--pv-border)}
+.trial-card .primary{min-height:44px}
+</style>
+<style>
+:root{font-size:112.5%;line-height:1.5}
+body{line-height:1.5}
+label,legend{font-size:1rem;line-height:1.45}
+label{gap:.45rem}
+input,select,textarea{font-size:1rem;line-height:1.45;min-height:48px;padding:.6rem .7rem}
+textarea{min-height:5rem;resize:vertical}
+input[type=checkbox],input[type=radio]{min-height:0;width:1.1rem;height:1.1rem;flex:none}
+button,.button-link{min-height:44px}
+small,.muted{line-height:1.55}
+small{font-size:.9rem}
+.intake-card{max-width:650px}
+.intake-card form .fields{grid-template-columns:minmax(0,1fr);gap:1rem}
+.intake-card form{gap:1rem}
+.intake-card h1{font-size:clamp(1.6rem,6vw,2.3rem);line-height:1.2}
+.intake-card input:not([type=checkbox]):not([type=radio]),.intake-card select{min-height:54px}
+.intake-card .primary{min-height:50px}
+@media(max-width:650px){
+  .mobile-nav button{font-size:.78rem;min-width:0;overflow-wrap:anywhere}
+  #app main{padding-bottom:calc(110px + env(safe-area-inset-bottom))}
+  #notice{bottom:calc(90px + env(safe-area-inset-bottom))}
+  .intake-card{padding:1rem}
+}
+</style>
 </head>
 <body>
 <section id="intro" hidden aria-label="Bienvenida"><div class="intro-content"><div class="brand-mark intro-logo" aria-hidden="true"></div><h1 id="welcome">¡Bienvenido!</h1><p class="intro-name">Pulso Vital</p><p>Cuida tu salud. Avanza a tu ritmo.</p><div class="load-track" aria-hidden="true"><div class="load-fill"></div></div></div></section>
@@ -871,8 +927,8 @@ function assessedPlanCard(edit=false) {
 const intakeVersion='2026-12-02-local';
 const intakeSteps=[
   ['Tus datos',[
-    ['first','Nombres completos','text',true],['last','Apellidos','text',true],['email','Correo electrónico','email',true],
-    ['phone','Número de celular','tel'],['born','Fecha de nacimiento','date',true],['gender','Género',['Mujer','Hombre','Otro','Prefiero no responder']]
+    ['first','Nombres completos','text',true],['last','Apellidos','text',true],['born','Fecha de nacimiento','date',true],
+    ['email','Correo electrónico','email',true],['phone','Número de celular','tel'],['gender','Género',['Mujer','Hombre','Otro','Prefiero no responder']]
   ]],
   ['Tu cuerpo',[['weight','Peso actual','decimal',true],['weightUnit','Unidad de peso',['kg','lb'],true],['height','Estatura en centímetros','decimal',true]]],
   ['Trabajo y horarios',[
@@ -940,7 +996,7 @@ function intakeWizard() {
   const index=state.intakeDraft?.step||0;
   const current=intakeSteps[index];
   const answers=intakeValues();
-  return `<section class="card ui-card trial-card"><p class="pill">Paso ${index+1} de ${intakeSteps.length+1}</p>
+  return `<section class="card ui-card trial-card intake-card"><p class="pill">Paso ${index+1} de ${intakeSteps.length+1}</p>
     <h1>${current?.[0]||'Revisa y confirma'}</h1>
     <p>${index===0?'Tu coach necesita conocerte antes de preparar tu alimentación, tus sesiones y el seguimiento. Revisa los datos que aparecen y completa lo que falte.':current?'Puedes revisar y corregir tus respuestas antes de entregar la ficha.':'Revisa tus respuestas y lee cómo se guardan tus datos.'}</p>
     <progress value="${index+1}" max="${intakeSteps.length+1}" aria-label="Avance de la ficha"></progress>
