@@ -1003,6 +1003,7 @@ const breakfastOptions=['Pan','Queso','Huevos cocidos','Huevos revueltos (revuel
 const sleepHourOptions=['4','5','6','7','8','9','10'];
 const waterOptions=[['0 L','No tomo agua'],['500 mL','500 mL'],['1 L','1 litro'],['1,5 L','1,5 litros'],['2 L','2 litros'],['2,5 L','2,5 litros'],['3 L','3 litros']];
 const mealCounts=['1','2','3','4','5'];
+const intakeTrainingDays=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
 const intakeHealthOptions={
   pain:['Rodilla','Columna o espalda','Cuello','Hombro','Cadera','Tobillo o pie','Muñeca o mano','Ninguno'],
   allergies:['Leche o lácteos','Huevo','Maní','Frutos secos','Trigo','Soya','Pescado','Mariscos','Sésamo','Medicamentos','Intolerancia a la lactosa','Ninguno'],
@@ -1010,6 +1011,8 @@ const intakeHealthOptions={
 };
 const intakeChoiceOptions={
   ...intakeHealthOptions,
+  exercises:['Torso','Piernas','Pecho','Espalda','Hombros','Brazos','Pantorrillas','Abdominales','Caminata','Bicicleta','Entrenamiento combinado'],
+  discomfort:['Sentadillas','Zancadas','Subir escaleras','Correr','Saltar','Caminar','Press de banca','Ejercicios por encima de la cabeza','Ninguno'],
   usualBreakfast:breakfastOptions,
   preferredBreakfast:breakfastOptions,
   seafoodTypes:['Camarón','Concha','Calamar','Pulpo','Cangrejo','Mejillón','Pescado'],
@@ -1045,8 +1048,8 @@ const intakeSteps=[
   ]],
   ['Entrenamiento',[
     ['experience','Experiencia entrenando',['Ninguna','Principiante','Intermedia','Avanzada']],['place','¿Dónde puedes entrenar?',['Casa','Gimnasio','Aire libre','Aún no lo sé']],
-    ['gym','Nombre del gimnasio (si aplica)','text'],['trainingTime','Hora habitual o disponible para entrenar','time'],['trainingDays','Días disponibles por semana','days'],
-    ['exercises','¿Qué ejercicios puedes o prefieres hacer?','area'],['discomfort','¿Qué ejercicios te causan molestia? (opcional)','area']
+    ['gym','Nombre del gimnasio (si aplica)','text'],['trainingTime','Hora habitual o disponible para entrenar','time'],['trainingDays','¿Qué días puedes entrenar?','training-days'],
+    ['exercises','¿Qué ejercicios puedes o prefieres hacer?','multiple-options'],['discomfort','¿Qué ejercicios te causan molestia? (opcional)','multiple-options']
   ]],
   ['Objetivos',[
     ['goalWeight','¿Cuánto peso te gustaría perder?','decimal'],['goalUnit','Unidad de tu objetivo',['kg','lb']],
@@ -1101,8 +1104,14 @@ function intakeValues() {
 }
 function intakeChoices(key,label,value,seafood) {
   const options=intakeChoiceOptions[key];
-  const health=Object.hasOwn(intakeHealthOptions,key);
-  const customLabel={pain:'Otra lesión o dolor, y detalles',allergies:'Otra alergia o intolerancia, y detalles',supplements:'Otro suplemento, y detalles'}[key]||'Agregar otros alimentos';
+  const customLabels={
+    pain:'Otra lesión o dolor, y detalles',
+    allergies:'Otra alergia o intolerancia, y detalles',
+    supplements:'Otro suplemento, y detalles',
+    exercises:'Otro ejercicio o actividad',
+    discomfort:'Otro ejercicio o detalle de la molestia'
+  };
+  const customLabel=customLabels[key]||'Agregar otros alimentos';
   const previous=String(value??'').split(/\r?\n/);
   const custom=previous.filter(item=>!options.includes(item)).join('\n');
   return `<fieldset class="meal-weekdays stack intake-food" data-multiple-options ${key==='seafoodTypes'?`data-seafood-types ${seafood==='Sí'?'':'hidden disabled'}`:''}>
@@ -1110,7 +1119,7 @@ function intakeChoices(key,label,value,seafood) {
     <div class="intake-food-grid">${options.map(option=>`<label class="row">
       <input class="check-input" type="checkbox" name="${key}" value="${esc(option)}" ${previous.includes(option)?'checked':''}> ${option}
     </label>`).join('')}</div>
-    <label>${customLabel}<textarea name="${key}Custom" rows="2" maxlength="1200" ${health?'':'placeholder="Ejemplo: bolón de verde"'}>${esc(custom)}</textarea></label>
+    <label>${customLabel}<textarea name="${key}Custom" rows="2" maxlength="1200" ${customLabels[key]?'':'placeholder="Ejemplo: bolón de verde"'}>${esc(custom)}</textarea></label>
   </fieldset>`;
 }
 function readIntakeChoices(data,key) {
@@ -1146,7 +1155,24 @@ function intakeLegalLinks() {
     <a href="#privacidad-pulso" data-action="intake-notice" data-arg="privacy">Ver política de privacidad</a>
   </div>`;
 }
+function intakeWeekdays(label,value) {
+  const previous=String(value??'').split(/\r?\n/);
+  const legacy=/^[0-7]$/.test(previous[0])?previous[0]:'';
+  return `<fieldset class="meal-weekdays stack intake-food">
+    <legend>${label}</legend><small>Marca todos los días que tengas disponibles.</small>
+    ${legacy?`<small>Antes indicaste ${legacy} ${legacy==='1'?'día disponible':'días disponibles'}. Puedes elegir los días concretos ahora.</small>`:''}
+    <div class="intake-food-grid">${intakeTrainingDays.map(day=>`<label class="row">
+      <input class="check-input" type="checkbox" name="trainingDays" value="${day}" ${previous.includes(day)?'checked':''}> ${day}
+    </label>`).join('')}</div>
+  </fieldset>`;
+}
+function readIntakeWeekdays(data,previous) {
+  const selected=data.getAll('trainingDays');
+  const days=intakeTrainingDays.filter(day=>selected.includes(day));
+  return days.length?days.join('\n'):/^[0-7]$/.test(previous??'')?String(previous):'';
+}
 function intakeControl([key,label,type,required],answers) {
+  if(type==='training-days') return intakeWeekdays(label,answers[key]);
   if(type==='water-amount') return intakeWaterControl(label,answers[key]);
   if(type==='multiple-options') return intakeChoices(key,label,answers[key],answers.seafood);
   const value=key==='sleep'?String(answers[key]??''):answers[key];
@@ -2314,6 +2340,7 @@ document.addEventListener('submit',event=>{
         key,type==='multiple-options'?readIntakeChoices(data,key):String(data.get(key)||'').trim()
       ]));
       if(index===3&&values.seafood!=='Sí') delete values.seafoodTypes;
+      if(index===6) values.trainingDays=readIntakeWeekdays(data,intakeValues().trainingDays);
       if(index===1) {
         const weight=decimalInput(values.weight);
         const height=parseTrialHeight(values.height);
