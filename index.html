@@ -970,12 +970,19 @@ const intakeSteps=[
 function intakeRequired() {
   return account?.role==='client' && !isTrialAccount() && !state.intake?.submitted;
 }
+function firstRecordedWeight(record=state) {
+  const date=Object.keys(record.days||{}).sort().find(key=>{
+    const weight=record.days[key]?.weight;
+    return weight!=null&&Number(weight)>=1&&Number(weight)<=700;
+  });
+  return date?{date,kg:Number(record.days[date].weight)}:null;
+}
 function intakeValues() {
   const profile=state.profile;
   const names=(profile.name||client?.name||'').trim().split(/\s+/);
   const accountEmail=account?.username?.includes('@')?account.username:'';
   return {first:names[0]||'',last:names.slice(1).join(' '),email:profile.email||accountEmail,phone:profile.phone,born:profile.born,
-    height:profile.height,sleep:profile.sleep,weight:state.assessment?.weight,weightUnit:'kg',goalUnit:'kg',...state.intake?.answers,...state.intakeDraft?.answers};
+    height:profile.height,sleep:profile.sleep,weight:firstRecordedWeight()?.kg??state.assessment?.weight,weightUnit:'kg',goalUnit:'kg',...state.intake?.answers,...state.intakeDraft?.answers};
 }
 function intakeControl([key,label,type,required],answers) {
   const value=answers[key];
@@ -996,11 +1003,13 @@ function intakeWizard() {
   const index=state.intakeDraft?.step||0;
   const current=intakeSteps[index];
   const answers=intakeValues();
+  const initial=index===1?firstRecordedWeight():null;
   return `<section class="card ui-card trial-card intake-card"><p class="pill">Paso ${index+1} de ${intakeSteps.length+1}</p>
     <h1>${current?.[0]||'Revisa y confirma'}</h1>
     <p>${index===0?'Tu coach necesita conocerte antes de preparar tu alimentación, tus sesiones y el seguimiento. Revisa los datos que aparecen y completa lo que falte.':current?'Puedes revisar y corregir tus respuestas antes de entregar la ficha.':'Revisa tus respuestas y lee cómo se guardan tus datos.'}</p>
     <progress value="${index+1}" max="${intakeSteps.length+1}" aria-label="Avance de la ficha"></progress>
     ${current?`<form id="intake-step" class="stack">
+      ${initial?`<div class="empty"><strong>Primer peso registrado: ${format(initial.kg)} kg</strong><p>Lo guardaste el ${esc(parseDate(initial.date).toLocaleDateString('es-EC'))}. Puedes usarlo como referencia o escribir tu peso actual.</p>${action('Usar primer peso','intake-first-weight')}</div>`:index===1?`<p class="muted">Todavía no hay un pesaje en el historial de esta ficha.</p>`:''}
       ${index===5?`<p>Estas respuestas son opcionales. Lee la política antes de guardarlas. ${action('Ver política de privacidad','intake-notice','privacy')}</p>
       <label class="row"><input class="check-input" type="checkbox" name="healthDraft" ${state.intakeDraft?.healthDraft?'checked':''}> Acepto guardar en este navegador los datos de salud que decida escribir.</label>`:''}
       <div class="fields">${current[1].map(field=>intakeControl(field,answers)).join('')}</div>
@@ -2222,7 +2231,7 @@ document.addEventListener('click',async event=>{
     return;
   }
   if(!account || (trialTestOnly()&&!['logout','logout-confirm','close','trial-back','trial-restart','trial-open-program','trial-enter','my-programme-report','my-programme-print'].includes(command))) return;
-  if((intakeRequired()||(account.role==='client'&&state.intakeDraft?.editing))&&!['logout','logout-confirm','close','intake-notice','intake-back','intake-edit-step'].includes(command)) return;
+  if((intakeRequired()||(account.role==='client'&&state.intakeDraft?.editing))&&!['logout','logout-confirm','close','intake-notice','intake-back','intake-edit-step','intake-first-weight'].includes(command)) return;
   switch(command) {
     case 'trial-back':trialStep=Math.max(0,trialStep-1);render();break;
     case 'trial-restart':
@@ -2247,6 +2256,15 @@ document.addEventListener('click',async event=>{
       }
       break;
     case 'intake-notice':event.preventDefault();intakeNotice(arg);break;
+    case 'intake-first-weight': {
+      const initial=firstRecordedWeight();
+      const form=button.closest('#intake-step');
+      if(initial&&form) {
+        form.elements.weight.value=initial.kg;
+        form.elements.weightUnit.value='kg';
+      }
+      break;
+    }
     case 'intake-back': {
       const draft=state.intakeDraft;
       if(draft&&draft.step>0) {draft.step--;draft.review=false;save();render();}
