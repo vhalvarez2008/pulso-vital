@@ -211,9 +211,9 @@ small{font-size:.9rem}
 .identity-fields>label,.identity-fields .dictation-field>label{font-size:1.12rem;font-weight:720;line-height:1.4}
 .identity-fields input:not([type=checkbox]),.identity-fields select,.identity-fields textarea{display:block;width:100%;min-height:62px;font-size:1.15rem;padding:.75rem .85rem;box-sizing:border-box}
 .identity-fields textarea{min-height:110px}
-.intake-food{min-width:0}
+.intake-food,.intake-water{min-width:0}
 .intake-food[hidden]{display:none}
-.intake-food legend,.intake-food>label{font-size:1.12rem;font-weight:720}
+.intake-food legend,.intake-food>label,.intake-water legend,.intake-water>label{font-size:1.12rem;font-weight:720}
 .intake-food-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.45rem}
 .intake-food-grid label{margin:0;min-height:44px;padding:.35rem .5rem;border-radius:10px;background:var(--pv-lime)}
 .received-answers dd{white-space:pre-line}
@@ -1000,6 +1000,8 @@ function assessedPlanCard(edit=false) {
 }
 const intakeVersion='2026-12-02-local';
 const breakfastOptions=['Pan','Queso','Huevos cocidos','Huevos revueltos (revueltillo)','Avena','Fruta','Yogur','Tortilla','Café','Leche','Ninguno'];
+const sleepHourOptions=['4','5','6','7','8','9','10'];
+const waterOptions=[['0 L','No tomo agua'],['500 mL','500 mL'],['1 L','1 litro'],['1,5 L','1,5 litros'],['2 L','2 litros'],['2,5 L','2,5 litros'],['3 L','3 litros']];
 const mealCounts=['1','2','3','4','5'];
 const intakeFoodOptions={
   usualBreakfast:breakfastOptions,
@@ -1027,8 +1029,8 @@ const intakeSteps=[
     ['dislikes','¿Qué alimentos no te gustan?','food-options'],['unavailable','¿Qué alimentos evitas o no consigues? (opcional)','area']
   ]],
   ['Hábitos',[
-    ['sleep','Horas habituales de sueño','decimal'],['sleepQuality','Calidad de sueño',['Buena','Regular','Mala','Varía']],
-    ['water','¿Cuánta agua tomas al día? (vasos o litros)','text'],['alcohol','¿Con qué frecuencia consumes alcohol?',['Nunca','Ocasionalmente','Semanalmente','A diario','Prefiero no responder']]
+    ['sleep','Horas habituales de sueño',sleepHourOptions],['sleepQuality','Calidad de sueño',['Buena','Regular','Mala','Varía']],
+    ['water','¿Cuánta agua tomas al día?','water-amount'],['alcohol','¿Con qué frecuencia consumes alcohol?',['Nunca','Ocasionalmente','Semanalmente','A diario','Prefiero no responder']]
   ]],
   ['Salud (opcional)',[
     ['pain','Lesiones o dolores que conviene tener en cuenta','area'],['allergies','Alergias o intolerancias','area'],
@@ -1109,12 +1111,40 @@ function readIntakeFoodChoices(data,key) {
   if(selected.includes('Ninguno')&&!custom) return 'Ninguno';
   return [...selected.filter(option=>option!=='Ninguno'),custom].filter(Boolean).join('\n');
 }
+function intakeWaterControl(label,value) {
+  const saved=String(value??'').trim();
+  const options=waterOptions.some(([amount])=>amount===saved)||!saved
+    ?waterOptions:[[saved,saved],...waterOptions];
+  return `<fieldset class="meal-weekdays stack intake-water">
+    <legend>${label}</legend>
+    <label>Cantidad habitual<select name="water"><option value="">Selecciona</option>
+      ${options.map(([amount,title])=>`<option value="${esc(amount)}" ${amount===saved?'selected':''}>${esc(title)}</option>`).join('')}
+    </select></label>
+    <label>Otra cantidad (opcional)<input name="waterCustom" inputmode="decimal" maxlength="16" placeholder="Ejemplo: 750 o 1,25"></label>
+    <label>Unidad para otra cantidad<select name="waterUnit"><option value="mL">Mililitros (mL)</option><option value="L">Litros (L)</option></select></label>
+    <small>Si escribes otra cantidad, guardaremos el número y la unidad que elijas.</small>
+  </fieldset>`;
+}
+function readIntakeWater(data) {
+  const custom=String(data.get('waterCustom')??'').trim();
+  if(!custom) return String(data.get('water')??'').trim();
+  const amount=Number(custom.replace(',','.'));
+  if(!/^\d+(?:[.,]\d+)?$/.test(custom)||!Number.isFinite(amount)) return null;
+  return `${String(amount).replace('.',',')} ${data.get('waterUnit')==='L'?'L':'mL'}`;
+}
+function intakeLegalLinks() {
+  return `<div class="row">
+    <a href="#terminos-pulso" data-action="intake-notice" data-arg="terms">Ver términos completos</a>
+    <a href="#privacidad-pulso" data-action="intake-notice" data-arg="privacy">Ver política de privacidad</a>
+  </div>`;
+}
 function intakeControl([key,label,type,required],answers) {
+  if(type==='water-amount') return intakeWaterControl(label,answers[key]);
   if(type==='food-options') return intakeFoodChoices(key,label,answers[key],answers.seafood);
-  const value=answers[key];
-  const preserveChoice=['meals','possibleMeals','seafood'].includes(key)&&value&&!type.includes(value);
+  const value=key==='sleep'?String(answers[key]??''):answers[key];
+  const preserveChoice=['meals','possibleMeals','seafood','sleep'].includes(key)&&value&&!type.includes(value);
   const req=required?'required':'';
-  const control=key==='height'?`<input name="height" type="text" inputmode="decimal" maxlength="24" ${req} value="${esc(value)}" placeholder="180 o 1.80" aria-describedby="intake-height-help"><small id="intake-height-help">Puedes escribir 180, 1.80 o 1,80.</small>`:key==='weight'?`<input name="weight" type="text" inputmode="decimal" maxlength="16" ${req} value="${esc(value)}" placeholder="Ejemplo: 143,2">`:Array.isArray(type)?`<select name="${key}" ${req}><option value="">Selecciona</option>${preserveChoice?`<option selected>${esc(value)}</option>`:''}${type.map(option=>`<option ${option===value?'selected':''}>${esc(option)}</option>`).join('')}</select>`
+  const control=key==='height'?`<input name="height" type="text" inputmode="decimal" maxlength="24" ${req} value="${esc(value)}" placeholder="180 o 1.80" aria-describedby="intake-height-help"><small id="intake-height-help">Puedes escribir 180, 1.80 o 1,80.</small>`:key==='weight'?`<input name="weight" type="text" inputmode="decimal" maxlength="16" ${req} value="${esc(value)}" placeholder="Ejemplo: 143,2">`:Array.isArray(type)?`<select name="${key}" ${req}><option value="">Selecciona</option>${preserveChoice?`<option selected>${esc(value)}</option>`:''}${type.map(option=>`<option value="${esc(option)}" ${option===value?'selected':''}>${esc(option)}${key==='sleep'?' horas':''}</option>`).join('')}</select>`
     :type==='area'?`<textarea name="${key}" rows="3" maxlength="1200">${esc(value)}</textarea>`
     :`<input name="${key}" type="${['decimal','count','days'].includes(type)?'number':type}" ${req} value="${esc(value)}" ${type==='decimal'?'min="0" step="any"':type==='days'?'min="0" max="7" step="1"':type==='count'?'min="0" max="20" step="1"':type==='date'?`max="${dateKey()}"`:'maxlength="160"'}>`;
   const field=`<label data-intake-field="${key}">${label}${control}</label>`;
@@ -1140,12 +1170,13 @@ function intakeWizard() {
     <progress value="${index+1}" max="${intakeSteps.length+1}" aria-label="Avance de la ficha"></progress>
     ${current?`<form id="intake-step" class="stack">
       ${initial?`<div class="empty"><strong>Primer peso registrado: ${format(initial.kg)} kg</strong><p>Lo guardaste el ${esc(parseDate(initial.date).toLocaleDateString('es-EC'))}. Puedes usarlo como referencia o escribir tu peso actual.</p>${action('Usar primer peso','intake-first-weight')}</div>`:index===1?`<p class="muted">Todavía no hay un pesaje en el historial de esta ficha.</p>`:''}
-      ${index===5?`<p>Estas respuestas son opcionales. Lee la política antes de guardarlas. ${action('Ver política de privacidad','intake-notice','privacy')}</p>
+      ${index===5?`<p>Estas respuestas son opcionales. Puedes consultar los términos y la política de privacidad antes de guardarlas.</p>
+      ${intakeLegalLinks()}
       <label class="row"><input class="check-input" type="checkbox" name="healthDraft" ${state.intakeDraft?.healthDraft?'checked':''}> Acepto guardar en este navegador los datos de salud que decida escribir.</label>`:''}
       <div class="identity-fields">${current[1].map(field=>intakeControl(field,answers)).join('')}</div>
       <div class="row">${index?action('Atrás','intake-back'):''}<button class="primary">Guardar y continuar</button></div></form>`:
       `${intakeReview(answers,true)}<form id="intake-send" class="stack">
-       <div class="row"><a href="#terminos-pulso" data-action="intake-notice" data-arg="terms">Ver términos completos</a><a href="#privacidad-pulso" data-action="intake-notice" data-arg="privacy">Ver política de privacidad</a></div>
+       ${intakeLegalLinks()}
        <label class="row"><input class="check-input" type="checkbox" name="accept" required> He leído los términos y la política de privacidad. Acepto guardar mi ficha y usarla para preparar y dar seguimiento al programa.</label>
        ${state.intakeDraft?.healthDraft?`<label class="row"><input class="check-input" type="checkbox" name="acceptHealth"> Autorizo expresamente que se guarden y se usen los datos de salud que proporcioné para revisar mi programa.</label><small>Si dejas esta casilla sin marcar, se quitarán esas respuestas de la ficha entregada.</small>`:''}
        <div class="row">${action('Atrás','intake-back')}<button class="primary">Entregar ficha</button></div></form>`}
@@ -2264,6 +2295,11 @@ document.addEventListener('submit',event=>{
         if(!(height>=30&&height<=300)) return notify('Revisa la estatura. Puedes escribir 180, 1.80 o 1,80.');
         values.weight=String(weight);
         values.height=String(height);
+      }
+      if(index===4) {
+        const water=readIntakeWater(data);
+        if(water===null) return notify('Escribe la cantidad de agua en números, por ejemplo 750 o 1,25.');
+        values.water=water;
       }
       if(index===5) {
         draft.healthDraft=data.has('healthDraft');
