@@ -726,35 +726,68 @@ function trainingSection() {
           <div class="row meal-buttons">${action('Iniciar descanso','timer',index,'primary')}<output class="rest-clock" id="rest-${key}" aria-label="Tiempo de descanso" aria-live="off">${restLabel(restTime(key,rest))}</output></div>
           <div class="row meal-buttons">${action(day(date).trainingSets?.[index]?.length?'Editar series y cargas':'Registrar series y cargas','training-sets',index)}</div>
           ${seriesSummary(day(date).trainingSets?.[index])}
-          ${previousSeriesDetails(previousSeries(date,index))}
+          ${previousSeriesDetails(seriesHistory(date,index).previous)}
           ${done?.alternative?`<p>Ejercicio realizado: <strong>${esc(done.alternative)}</strong></p>`:''}</div></details>`;
       }).join('')}</div></details>`;
   }).join('')}</section>`;
 }
+const seriesNumber=new Intl.NumberFormat('es-EC',{maximumFractionDigits:3});
 function seriesSummary(sets) {
   if(!sets?.length) return '';
-  return `<ul class="series-summary">${sets.map(set=>`<li>${set.kind==='warm'?'Calentamiento':'Serie de trabajo'} · ${set.reps==null?'Sin repeticiones anotadas':format(set.reps)+' rep.'} · ${set.weight==null?'Sin carga anotada':format(set.weight)+' '+(set.unit==='lb'?'lb':'kg')}</li>`).join('')}</ul>`;
+  let work=0;
+  return `<ol class="series-summary">${sets.map(set=>`<li><strong>${set.kind==='warm'?'Calentamiento':'Serie '+(++work)}</strong> · ${set.reps==null?'Sin repeticiones anotadas':seriesNumber.format(set.reps)+' rep.'} · ${set.weight==null?'Sin carga anotada':seriesNumber.format(set.weight)+' '+(set.unit==='lb'?'lb':'kg')}</li>`).join('')}</ol>`;
 }
 function recordedExercise(record,index) {
   return record.training?.[index]?.alternative||record.trainingSetExercises?.[index]||routineAt(index)?.[1]||'';
 }
+const seriesExerciseAliases={
+  'sentadilla en hack':'sentadilla hack','hack squat':'sentadilla hack','sentadilla en maquina hack':'sentadilla hack',
+  'prensa de pierna':'prensa de piernas',
+  'extension de cuadriceps':'extension de cuadriceps en maquina',
+  'curl femoral sentado':'curl de isquiotibiales sentado','curl de isquiotibiales en maquina sentado':'curl de isquiotibiales sentado',
+  'patada de gluteos en polea':'patada de gluteo en polea',
+  'press de banca':'press banca'
+};
 function seriesExerciseKey(name) {
-  return name.normalize('NFD').replace(/\p{M}/gu,'').trim().toLowerCase().replace(/\s+/g,' ');
+  const key=String(name??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
+    .replace(/[^a-z0-9]+/g,' ').trim();
+  return Object.hasOwn(seriesExerciseAliases,key)?seriesExerciseAliases[key]:key;
 }
-function previousSeries(date,index) {
+function seriesHistory(date,index) {
   const target=seriesExerciseKey(recordedExercise(day(date),index));
-  if(!target) return null;
-  for(const previous of Object.keys(state.days).filter(key=>key<date).sort().reverse()) {
-    const record=state.days[previous];
-    const candidates=Object.keys(record.trainingSets||{});
-    const matching=[String(index),...candidates.filter(key=>key!==String(index))].find(key=>
-      record.trainingSets?.[key]?.length&&seriesExerciseKey(recordedExercise(record,key))===target);
-    if(matching!==undefined) return {date:previous,sets:record.trainingSets[matching]};
+  const matches=[],other=[];
+  for(const key of Object.keys(state.days).sort().reverse()) {
+    const record=state.days[key];
+    for(const slot of Object.keys(record.trainingSets||{})) {
+      if(key===date&&slot===String(index)) continue;
+      const sets=record.trainingSets[slot];
+      if(!Array.isArray(sets)||!sets.length) continue;
+      const exercise=recordedExercise(record,slot);
+      const entry={date:key,index:slot,sets,exercise};
+      if(target&&seriesExerciseKey(exercise)===target) matches.push(entry);
+      else if(slot===String(index)) other.push(entry);
+    }
   }
-  return null;
+  return {matches,other,previous:matches.find(entry=>entry.date<date)};
 }
 function previousSeriesDetails(previous) {
   return previous?`<details><summary>Comparar con la sesión del ${esc(pretty(previous.date))}</summary>${seriesSummary(previous.sets)}</details>`:'';
+}
+function workoutHistorySection(history,currentDate) {
+  const {previous,matches,other}=history;
+  const additional=matches.filter(entry=>entry!==previous);
+  const entries=list=>list.map(entry=>`<section class="meal">
+    <h4>${esc(entry.exercise)} · ${esc(programmeDateLabel(entry.date))}</h4>
+    ${seriesSummary(entry.sets)}</section>`).join('');
+  return `<section class="empty stack training-history"><h3>Última sesión anterior</h3>
+    ${previous?`<p>${esc(programmeDateLabel(previous.date))} · ${esc(previous.exercise)}</p>
+      ${previous.sets.some(set=>set.kind==='warm')?'':'<small>Sin calentamiento registrado en esa sesión.</small>'}
+      ${seriesSummary(previous.sets)}
+      ${action('Copiar para esta sesión','series-copy-previous','','primary')}`:
+      `<p>No hay series guardadas para este ejercicio antes del ${esc(programmeDateLabel(currentDate))}.</p>`}
+    ${additional.length?`<details><summary>Ver otras fechas de este ejercicio (${additional.length})</summary>${entries(additional)}</details>`:''}
+    ${other.length?`<details><summary>Ver ejercicios distintos anotados en esta posición (${other.length})</summary>${entries(other)}</details>`:''}
+  </section>`;
 }
 function seriesRow(set={kind:'work',unit:'kg'}) {
   return `<div class="empty series-row"><div class="fields">
@@ -771,13 +804,14 @@ function showTrainingSets(index) {
   const saved=day(date).trainingSets?.[index];
   const sets=saved?.length?saved:[{kind:'warm',unit:'kg'},...Array.from({length:routine[2]},()=>({kind:'work',unit:'kg'}))];
   const exercise=recordedExercise(day(date),index);
-  const previous=previousSeries(date,index);
+  const history=seriesHistory(date,index);
   openDialog(`<form id="training-sets" class="stack" data-index="${index}" data-date="${date}"><h2>Series y cargas · ${esc(exercise)}</h2>
-  ${previous?`<section class="empty"><h3>Última sesión · ${esc(pretty(previous.date))}</h3>${seriesSummary(previous.sets)}
-    ${saved?.length?'':action('Copiar series para hoy','series-copy-previous')}</section>`:'<p class="muted">Aún no hay series anteriores para este ejercicio.</p>'}
-  <p>Deja las filas que no usaste en blanco. Puedes registrar kilos o libras en cada serie.</p>
+  ${workoutHistorySection(history,date)}
+  <h3>Registro del ${esc(programmeDateLabel(date))}</h3>
+  <p>${saved?.length?'Aquí están las series que ya guardaste para esta fecha.':'Deja en blanco las filas que no usaste. Puedes registrar kilos o libras en cada serie.'}</p>
   <div class="stack" id="series-rows">${sets.map(seriesRow).join('')}</div>
   <div class="row">${action('Añadir serie','series-add')}${action('Cancelar','close')}<button class="primary">Guardar series</button></div></form>`);
+  dialog.scrollTop=0;
 }
 function tickRestTimers() {
   for(const [key,end] of restTimers) {
@@ -3173,7 +3207,7 @@ document.addEventListener('click',async event=>{
     case 'series-copy-previous': {
       const form=button.closest('#training-sets');
       if(!form) break;
-      const previous=previousSeries(form.dataset.date,form.dataset.index);
+      const {previous}=seriesHistory(form.dataset.date,form.dataset.index);
       if(!previous) break;
       const rows=form.querySelector('#series-rows');
       const edited=[...rows.querySelectorAll('input')].some(input=>input.value!=='');
