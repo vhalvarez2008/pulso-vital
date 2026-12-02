@@ -1,7 +1,7 @@
 'use strict';
 
 const prefix = 'pulso-vital-shell-';
-const cacheName = prefix + '34';
+const cacheName = prefix + '35';
 const shell = new URL('./index.html', self.location.href);
 const assets = [shell, './manifest.webmanifest', './pulso-192.png', './pulso-512.png'];
 
@@ -27,7 +27,7 @@ self.addEventListener('fetch', event => {
     event.respondWith((async () => {
       const cache = await caches.open(cacheName);
       try {
-        const response = await fetch(request);
+        const response = await fetch(request,{cache:'no-store'});
         if (response.ok && !url.searchParams.has('demo')) await cache.put(shell,response.clone());
         return response;
       } catch {

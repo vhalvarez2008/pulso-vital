@@ -206,6 +206,13 @@ small{font-size:.9rem}
   .intake-card{padding:1rem}
 }
 </style>
+<style>
+.identity-fields{display:flex;flex-direction:column;gap:1.15rem;width:100%;min-width:0}
+.identity-fields>label,.identity-fields .dictation-field>label{font-size:1.12rem;font-weight:720;line-height:1.4}
+.identity-fields input:not([type=checkbox]),.identity-fields select,.identity-fields textarea{display:block;width:100%;min-height:62px;font-size:1.15rem;padding:.75rem .85rem;box-sizing:border-box}
+.identity-fields textarea{min-height:110px}
+.intake-card{border-top:8px solid var(--pv-lime)}
+</style>
 </head>
 <body>
 <section id="intro" hidden aria-label="Bienvenida"><div class="intro-content"><div class="brand-mark intro-logo" aria-hidden="true"></div><h1 id="welcome">¡Bienvenido!</h1><p class="intro-name">Pulso Vital</p><p>Cuida tu salud. Avanza a tu ritmo.</p><div class="load-track" aria-hidden="true"><div class="load-fill"></div></div></div></section>
@@ -981,7 +988,8 @@ function intakeValues() {
   const profile=state.profile;
   const names=(profile.name||client?.name||'').trim().split(/\s+/);
   const accountEmail=account?.username?.includes('@')?account.username:'';
-  return {first:names[0]||'',last:names.slice(1).join(' '),email:profile.email||accountEmail,phone:profile.phone,born:profile.born,
+  const split=names.length>=4?names.length-2:1;
+  return {first:profile.first??names.slice(0,split).join(' '),last:profile.last??names.slice(split).join(' '),email:profile.email||accountEmail,phone:profile.phone,born:profile.born,
     height:profile.height,sleep:profile.sleep,weight:firstRecordedWeight()?.kg??state.assessment?.weight,weightUnit:'kg',goalUnit:'kg',...state.intake?.answers,...state.intakeDraft?.answers};
 }
 function intakeControl([key,label,type,required],answers) {
@@ -1012,7 +1020,7 @@ function intakeWizard() {
       ${initial?`<div class="empty"><strong>Primer peso registrado: ${format(initial.kg)} kg</strong><p>Lo guardaste el ${esc(parseDate(initial.date).toLocaleDateString('es-EC'))}. Puedes usarlo como referencia o escribir tu peso actual.</p>${action('Usar primer peso','intake-first-weight')}</div>`:index===1?`<p class="muted">Todavía no hay un pesaje en el historial de esta ficha.</p>`:''}
       ${index===5?`<p>Estas respuestas son opcionales. Lee la política antes de guardarlas. ${action('Ver política de privacidad','intake-notice','privacy')}</p>
       <label class="row"><input class="check-input" type="checkbox" name="healthDraft" ${state.intakeDraft?.healthDraft?'checked':''}> Acepto guardar en este navegador los datos de salud que decida escribir.</label>`:''}
-      <div class="fields">${current[1].map(field=>intakeControl(field,answers)).join('')}</div>
+      <div class="identity-fields">${current[1].map(field=>intakeControl(field,answers)).join('')}</div>
       <div class="row">${index?action('Atrás','intake-back'):''}<button class="primary">Guardar y continuar</button></div></form>`:
       `${intakeReview(answers,true)}<form id="intake-send" class="stack">
        <div class="row"><a href="#terminos-pulso" data-action="intake-notice" data-arg="terms">Ver términos completos</a><a href="#privacidad-pulso" data-action="intake-notice" data-arg="privacy">Ver política de privacidad</a></div>
@@ -1062,14 +1070,15 @@ function receivedAssessment() {
   </section>${state.intake?.submitted?`<section class="card ui-card"><h2>Ficha de bienvenida entregada</h2><p>Consentimiento registrado · versión ${esc(state.intake.consent?.version)}</p>${intakeReview(state.intake.answers,false)}</section>`:''}${trial?.completed?trialResult(trial):''}`;
 }
 function profile() {
-  const fields = {'name':'Nombre','email':'Correo electrónico','phone':'Número de celular','born':'Fecha de nacimiento','height':'Estatura (cm)','sleep':'Horas de sueño','objective':'Objetivo y motivación','health':'Condiciones y medicamentos reportados','habits':'Comidas habituales, snacks y obstáculos'};
+  const names=intakeValues();
+  const fields = {'first':'Nombres completos','last':'Apellidos','born':'Fecha de nacimiento','email':'Correo electrónico','phone':'Número de celular','height':'Estatura (cm)','sleep':'Horas de sueño','objective':'Objetivo y motivación','health':'Condiciones y medicamentos reportados','habits':'Comidas habituales, snacks y obstáculos'};
   const viewingClient=account?.role==='admin'&&!!client;
   return `${sectionBanner('profile','Ficha de seguimiento','Guarda tu punto de partida y ajusta tus recordatorios.','Persona tomando notas en un diario')}
   ${viewingClient?receivedAssessment()+'<details class="card"><summary>Corregir datos de la ficha</summary>':''}
   <section class="card ui-card"><form id="profile" class="stack"><h2>${viewingClient?'Datos de la ficha':'Evaluación inicial'}</h2>
-  <div class="fields">${Object.entries(fields).map(([key,label])=>['objective','health','habits'].includes(key)
+  <div class="identity-fields">${Object.entries(fields).map(([key,label])=>['objective','health','habits'].includes(key)
     ? dictationField(label,`<textarea name="${key}" rows="3">${esc(state.profile[key])}</textarea>`)
-    : `<label>${label}<input name="${key}" type="${key==='born'?'date':key==='email'?'email':key==='phone'?'tel':['height','sleep'].includes(key)?'number':'text'}" ${['height','sleep'].includes(key)?'min="0" step="0.1"':''} value="${esc(state.profile[key] || (key==='name' ? client?.name : ''))}"></label>`).join('')}</div><button class="primary">Guardar ficha</button></form></section>${viewingClient?'</details>':''}
+    : `<label>${label}<input name="${key}" type="${key==='born'?'date':key==='email'?'email':key==='phone'?'tel':['height','sleep'].includes(key)?'number':'text'}" ${['height','sleep'].includes(key)?'min="0" step="0.1"':''} value="${esc((['first','last'].includes(key)?names[key]:state.profile[key]))}"></label>`).join('')}</div><button class="primary">Guardar ficha</button></form></section>${viewingClient?'</details>':''}
   ${viewingClient?'':isTrialAccount()?`<section class="card"><h2>Test de prueba</h2><p>${esc(trialAccessText())}</p>${action('Ver resultado del test','trial-show-result')}</section>`:assessmentCard()}
   ${account?.role==='admin'?assessedPlanCard(true)+advisorNotes():''}
   ${account?.role==='client'&&!isTrialAccount()? `<section class="card"><h2>Ficha de bienvenida</h2>${action('Corregir mi ficha','intake-reopen')} ${action('Términos de uso','intake-notice','terms')} ${action('Política de privacidad','intake-notice','privacy')}</section>`:''}
@@ -2056,7 +2065,7 @@ document.addEventListener('submit',event=>{
       const acceptedHealth=data.has('acceptHealth')&&state.intakeDraft.healthDraft;
       if(!acceptedHealth) for(const [key] of intakeSteps[5][1]) delete answers[key];
       state.intake={answers,submitted:new Date().toISOString(),consent:{version:intakeVersion,health:!!acceptedHealth}};
-      state.profile={...state.profile,name:answers.first+' '+answers.last,email:answers.email,phone:answers.phone,born:answers.born,height:answers.height,sleep:answers.sleep};
+      state.profile={...state.profile,name:answers.first+' '+answers.last,first:answers.first,last:answers.last,email:answers.email,phone:answers.phone,born:answers.born,height:answers.height,sleep:answers.sleep};
       delete state.intakeDraft;
       page='Hoy';
       if(save()) {render();notify('Ficha entregada en este navegador.');}
@@ -2078,7 +2087,8 @@ document.addEventListener('submit',event=>{
       update('Orientaciones disponibles en Programa.');
       return;
     case 'profile': {
-      const profile=Object.fromEntries(data);
+      const profile={...state.profile,...Object.fromEntries(data)};
+      profile.name=[profile.first,profile.last].map(value=>String(value||'').trim()).filter(Boolean).join(' ');
       if(client) {
         const name=profile.name.trim();
         if(!name) return notify('Escribe el nombre del cliente.');
