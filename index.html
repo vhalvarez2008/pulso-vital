@@ -213,6 +213,16 @@ small{font-size:.9rem}
 .identity-fields textarea{min-height:110px}
 .intake-card{border-top:8px solid var(--pv-lime)}
 </style>
+<style>
+.identity-fields [data-intake-field="weightUnit"] select,.identity-fields [data-intake-field="height"] input{
+  background:var(--pv-lime);
+  color:var(--pv-forest);
+  border:1px solid #8daa79;
+  box-shadow:inset 0 0 0 3px var(--pv-white);
+  font-weight:700
+}
+.identity-fields [data-intake-field="height"] input::placeholder{color:#4a6846}
+</style>
 </head>
 <body>
 <section id="intro" hidden aria-label="Bienvenida"><div class="intro-content"><div class="brand-mark intro-logo" aria-hidden="true"></div><h1 id="welcome">¡Bienvenido!</h1><p class="intro-name">Pulso Vital</p><p>Cuida tu salud. Avanza a tu ritmo.</p><div class="load-track" aria-hidden="true"><div class="load-fill"></div></div></div></section>
@@ -995,10 +1005,10 @@ function intakeValues() {
 function intakeControl([key,label,type,required],answers) {
   const value=answers[key];
   const req=required?'required':'';
-  const control=Array.isArray(type)?`<select name="${key}" ${req}><option value="">Selecciona</option>${type.map(option=>`<option ${option===value?'selected':''}>${esc(option)}</option>`).join('')}</select>`
+  const control=key==='height'?`<input name="height" type="text" inputmode="decimal" maxlength="24" ${req} value="${esc(value)}" placeholder="180 o 1.80" aria-describedby="intake-height-help"><small id="intake-height-help">Puedes escribir 180, 1.80 o 1,80.</small>`:Array.isArray(type)?`<select name="${key}" ${req}><option value="">Selecciona</option>${type.map(option=>`<option ${option===value?'selected':''}>${esc(option)}</option>`).join('')}</select>`
     :type==='area'?`<textarea name="${key}" rows="3" maxlength="1200">${esc(value)}</textarea>`
     :`<input name="${key}" type="${['decimal','count','days'].includes(type)?'number':type}" ${req} value="${esc(value)}" ${type==='decimal'?'min="0" step="any"':type==='days'?'min="0" max="7" step="1"':type==='count'?'min="0" max="20" step="1"':type==='date'?`max="${dateKey()}"`:'maxlength="160"'}>`;
-  return `<label>${label}${control}</label>`;
+  return `<label data-intake-field="${key}">${label}${control}</label>`;
 }
 function intakeReview(answers,editable) {
   return intakeSteps.map(([title,fields],index)=>{
@@ -2047,7 +2057,9 @@ document.addEventListener('submit',event=>{
       const values=Object.fromEntries(fields.map(([key])=>[key,String(data.get(key)||'').trim()]));
       if(index===1) {
         const kg=Number(values.weight)*(values.weightUnit==='lb'?.45359237:1);
-        if(!(kg>0&&kg<=700&&Number(values.height)>=30&&Number(values.height)<=300)) return notify('Revisa el peso, su unidad y la estatura en centímetros.');
+        const height=parseTrialHeight(values.height);
+        if(!(kg>0&&kg<=700&&height>=30&&height<=300)) return notify('Revisa el peso y la estatura. Para una estatura de 180 cm puedes escribir 180 o 1.80.');
+        values.height=String(height);
       }
       if(index===5) {
         draft.healthDraft=data.has('healthDraft');
