@@ -6,7 +6,6 @@ function programmeReportPdf(ReportPDF, article) {
   const height = doc.internal.pageSize.getHeight();
   const margin = 17;
   const green = '#244f40';
-  const chartColors = ['#2d7a5d', '#3f69a5', '#91551e', '#7956a8'];
   let y;
 
   function header() {
@@ -87,6 +86,7 @@ function programmeReportPdf(ReportPDF, article) {
       trendChart(element);
       return;
     }
+    if (element.hasAttribute('data-pdf-chart')) space(element.getAttribute('data-pdf-chart') === 'combined' ? 115 : 90);
     const value = element.textContent.trim();
     if (!value) return;
     switch (element.tagName) {
@@ -101,7 +101,7 @@ function programmeReportPdf(ReportPDF, article) {
         text(value, {size: 11, bold: true, indent, keep: 7});
         break;
       case 'P':
-        text(value, {indent});
+        text(value, {indent, color: element.getAttribute('data-pdf-color') || undefined});
         break;
       case 'A':
         text(value + ' · ' + (element.getAttribute('href') || ''), {indent, color: green});
@@ -114,26 +114,6 @@ function programmeReportPdf(ReportPDF, article) {
         Array.from(element.children).filter(list).forEach(child => walk(child, indent + 5));
         break;
       }
-      case 'OL':
-        if (element.classList.contains('programme-chart')) {
-          Array.from(element.children).forEach((row, index) => {
-            space(23);
-            text(row.querySelector('strong').textContent, {bold: true, keep: 12, after: 1});
-            const bar = row.querySelector('.programme-bar span');
-            if (bar) {
-              const track = width - 2 * margin;
-              const fraction = Math.min(100, Math.max(0, parseFloat(bar.style.width) || 0)) / 100;
-              doc.setFillColor('#dfe8de');
-              doc.rect(margin, y, track, 3, 'F');
-              doc.setFillColor(chartColors[index % chartColors.length]);
-              if (fraction) doc.rect(margin, y, track * fraction, 3, 'F');
-              y += 7;
-            }
-            text(row.querySelector('p').textContent, {indent: 0, after: 4});
-          });
-          break;
-        }
-        // A regular ordered list uses the same indentation as an unordered list.
       default:
         Array.from(element.children).forEach(child => walk(child, indent));
     }

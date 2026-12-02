@@ -147,14 +147,12 @@ button:hover,.button-link:hover{box-shadow:0 2px 8px #1f3f2719}
 <style>.received-answers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px}.received-answers dt{font-weight:700}.received-answers dd{margin:.3rem 0 0;white-space:pre-wrap}</style>
 <style>
 #exercise-edit [hidden]{display:none}
-.programme-chart{list-style:none;padding:0;margin:0;display:grid;gap:.6rem}
-.programme-chart li{padding:.55rem .7rem;background:#f2f6f0;border-radius:10px;break-inside:avoid}
-.programme-chart p{margin:.3rem 0 0}
-.programme-bar{height:.85rem;background:#dfe8de;border-radius:8px;margin-top:.4rem;overflow:hidden;print-color-adjust:exact;-webkit-print-color-adjust:exact}
-.programme-bar span{display:block;height:100%;border-radius:inherit;background:#2d7a5d}
-.programme-chart li:nth-child(2) .programme-bar span{background:#3f69a5}
-.programme-chart li:nth-child(3) .programme-bar span{background:#91551e}
-.programme-chart li:nth-child(4) .programme-bar span{background:#7956a8}
+.trend-panel{padding:.75rem;border:1px solid var(--line);border-radius:12px;margin:.7rem 0;break-inside:avoid}
+.trend-panel .weight-chart{display:block;width:100%;max-width:none}
+.trend-summary{background:var(--pv-wash);border-radius:9px;padding:.4rem .65rem}
+.trend-legend{display:grid;gap:.3rem}
+.trend-legend p{display:flex;align-items:center;gap:.45rem;margin:0}
+.trend-legend span{width:.8rem;height:.8rem;border-radius:50%;background:var(--trend-color);flex:none}
 .camera-toolbar{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:0 .65rem;flex-wrap:wrap;background:var(--white);padding:.2rem 0 .45rem;border-bottom:1px solid var(--line)}
 .camera-toolbar h2{margin:0;padding:.35rem 0}
 .camera-toolbar-actions{display:flex;align-items:center;flex-wrap:wrap;gap:0 .65rem}
@@ -963,26 +961,45 @@ function reportDates() {
 }
 const weightTrend={label:'Peso',unit:'kg',read:record=>record.weight};
 const waistTrend={label:'Cintura',unit:'cm',read:record=>record.measures?.Cintura};
-function weightChart(dates,compare=[],metric=weightTrend) {
-  const series=[dates,compare].map(list=>list.flatMap((key,index)=>{
+const trendColors=['#267459','#3d63a4','#946028','#7956a8'];
+function dailyTrendPoints(dates,metric) {
+  return dates.flatMap((key,index)=>{
     const value=metric.read(day(key));
     return value!=null&&value!==''&&Number.isFinite(Number(value))?[{key,index,value:Number(value)}]:[];
-  }));
-  const values=series.flat().map(point=>point.value);
-  if(!values.length) return `<p class="muted">Sin registros de ${metric.label.toLowerCase()} en este período.</p>`;
-  const low=Math.floor(Math.min(...values))-1, high=Math.ceil(Math.max(...values))+1;
-  const x=i=>dates.length===1?195:42+i*316/(dates.length-1);
+  });
+}
+function trendScale(points,unit) {
+  if(!points.length) return null;
+  const values=points.map(point=>point.value);
+  const min=Math.min(...values),max=Math.max(...values);
+  const step=unit==='mL'?Math.max(100,Math.ceil((max-min)/500)*100):1;
+  return {low:Math.max(0,Math.floor(min/step)*step-step),high:Math.ceil(max/step)*step+step};
+}
+function trendLineChart(dates,series,metric,{scale,labels,showValues=false}={}) {
+  const points=series.flatMap(item=>item.points);
+  if(!points.length) return `<p class="muted">Sin registros de ${metric.label.toLowerCase()} en este período.</p>`;
+  const {low,high}=scale||trendScale(points,metric.unit);
+  const x=i=>dates.length===1?199:57+i*298/(dates.length-1);
   const y=value=>125-(value-low)*95/(high-low);
-  const colors=['#267459','#7550a5'];
-  const labels=dates.length<=7?dates.map((_,i)=>i):[0,Math.floor((dates.length-1)/2),dates.length-1];
-  return `<svg viewBox="0 0 390 156" class="weight-chart" data-report-trend role="img" aria-label="Evolución de ${metric.label.toLowerCase()}">
-    <line x1="42" y1="30" x2="42" y2="125" stroke="#b8cdbf" stroke-width="1"/>
-    <line x1="42" y1="125" x2="358" y2="125" stroke="#b8cdbf" stroke-width="1"/>
-    <text x="2" y="34" font-size="10">${high} ${metric.unit}</text><text x="2" y="124" font-size="10">${low} ${metric.unit}</text>
-    ${series.map((points,i)=>`<polyline points="${points.map(point=>x(point.index)+','+y(point.value)).join(' ')}" fill="none" stroke="${colors[i]}" stroke-width="3" ${i?'stroke-dasharray="5 4"':''}/>
-    ${points.map(({key,index,value})=>`<circle cx="${x(index)}" cy="${y(value)}" r="${dates.length>28?2:3.5}" fill="${colors[i]}"><title>${esc(pretty(key))} · ${format(value)} ${metric.unit}</title></circle>${values.length<=7?`<text x="${x(index)}" y="${y(value)-8}" text-anchor="middle" font-size="10">${format(value)}</text>`:''}`).join('')}`).join('')}
-    ${labels.map(i=>`<text x="${x(i)}" y="146" text-anchor="middle" font-size="9">${esc(parseDate(dates[i]).toLocaleDateString('es-EC',dates.length===7?{weekday:'short',day:'numeric'}:{day:'numeric',month:'short'}))}</text>`).join('')}
+  const ticks=labels||dates.flatMap((key,index)=>{
+    if(dates.length>7&&![0,Math.floor((dates.length-1)/2),dates.length-1].includes(index)) return [];
+    const label=parseDate(key).toLocaleDateString('es-EC',dates.length===7?{weekday:'short',day:'numeric'}:{day:'numeric',month:'short'});
+    return [{index,label}];
+  });
+  return `<svg viewBox="0 0 390 156" class="weight-chart" data-report-trend role="img" aria-label="Evolución de ${esc(metric.label.toLowerCase())}">
+    <line x1="57" y1="30" x2="57" y2="125" stroke="#b8cdbf" stroke-width="1"/>
+    <line x1="57" y1="125" x2="355" y2="125" stroke="#b8cdbf" stroke-width="1"/>
+    <text x="2" y="34" font-size="10">${format(high)} ${metric.unit}</text><text x="2" y="124" font-size="10">${format(low)} ${metric.unit}</text>
+    ${series.map(({points,color,dashed})=>`<polyline points="${points.map(point=>x(point.index)+','+y(point.value)).join(' ')}" fill="none" stroke="${color}" stroke-width="2.8" ${dashed?'stroke-dasharray="5 4"':''}/>
+      ${points.map(({key,index,value},pointIndex)=>`<circle cx="${x(index)}" cy="${y(value)}" r="${dates.length>28?2.4:3.7}" fill="${color}"><title>${esc(pretty(key))} · ${format(value)} ${metric.unit}</title></circle>
+      ${showValues&&(dates.length<=7||pointIndex===0||index-points[pointIndex-1].index>=4)?`<text x="${x(index)}" y="${y(value)-8}" text-anchor="middle" font-size="10">${format(value)}</text>`:''}`).join('')}`).join('')}
+    ${ticks.map(({index,label})=>`<text x="${x(index)}" y="146" text-anchor="middle" font-size="9">${esc(label)}</text>`).join('')}
   </svg>`;
+}
+function weightChart(dates,compare=[],metric=weightTrend) {
+  const series=[{points:dailyTrendPoints(dates,metric),color:trendColors[0]}];
+  if(compare.length) series.push({points:dailyTrendPoints(compare,metric),color:trendColors[3],dashed:true});
+  return trendLineChart(dates,series,metric,{showValues:series.reduce((sum,item)=>sum+item.points.length,0)<=7});
 }
 function trendReportSummary(dates,compare=[]) {
   const dateRange=keys=>`${keys[0]} a ${keys.at(-1)}`;
@@ -1855,13 +1872,15 @@ function showClientReport(id,first) {
 }
 const programmeReportKinds={food:'Comidas de la semana',body:'Peso y medidas',charts:'Gráficos comparativos',summary:'Resumen del programa'};
 const programmeMetrics=[
-  {label:'Peso',unit:'kg',read:record=>record.weight},
+  weightTrend,
   ...measured.map(label=>({label,unit:'cm',read:record=>record.measures?.[label]})),
   {label:'Agua registrada',unit:'mL',read:record=>record.water},
-  {label:'Calorías registradas',unit:'kcal',read:record=>{
-    const total=intake(record);
-    return total.total==='—'||total.missing?null:total.amount;
-  }}
+  {label:'Ejercicios realizados',unit:'ejercicios',read:record=>{
+    const logged=Object.values(record.training||{});
+    return logged.length?logged.filter(Boolean).length:null;
+  }},
+  {label:'Tiempo de actividad',unit:'min',read:record=>record.activities?.length
+    ?record.activities.reduce((sum,item)=>sum+(Number(item.seconds)||0),0)/60:null}
 ];
 function programmePeriods(date,unit,count=1) {
   const anchor=parseDate(date);
@@ -1908,24 +1927,33 @@ function reportBodyPeriod(period) {
   <section class="report-day"><h3>Evolución de la cintura</h3>${weightChart(dates,[],waistTrend)}</section>
   ${rows?`<h3>Registros por fecha</h3>${rows}`:'<p>Sin pesajes ni medidas registrados en este período.</p>'}`;
 }
-function reportMetricValue(metric,period) {
-  const values=datesBetween(period.start,period.end).map(key=>metric.read(day(key)))
-    .filter(value=>value!=null&&value!==''&&Number.isFinite(Number(value))).map(Number);
-  return {count:values.length,average:values.length?values.reduce((a,b)=>a+b,0)/values.length:null};
-}
-function reportComparisonChart(periods,metric) {
-  const rows=periods.map(period=>({...period,...reportMetricValue(metric,period)}));
-  const max=Math.max(1,...rows.map(row=>row.average??0));
-  return `<section class="report-day"><h3>Promedio por período · ${esc(metric.label)}</h3>
-    <p>Se usan los días con datos. ${metric.unit==='kcal'?'Se excluyen los totales con calorías pendientes.':''}</p>
-    <ol class="programme-chart">${rows.map((row,index)=>{
-      const earlier=rows[index-1]?.average;
-      const change=earlier==null||row.average==null?null:Math.round((row.average-earlier)*10)/10;
-      return `<li><strong>${esc(row.label)}</strong>
-        ${row.average==null?'<p>Sin registros.</p>':`<div class="programme-bar" aria-hidden="true"><span style="width:${Math.max(0,row.average/max*100)}%"></span></div>
-        <p>${format(row.average)} ${metric.unit} · ${row.count} ${row.count===1?'día con datos':'días con datos'}${change==null?'':` · ${change>0?'+':''}${format(change)} ${metric.unit} frente al período anterior`}</p>`}
-      </li>`;
-    }).join('')}</ol></section>`;
+function reportComparisonChart(periods,metric,unit) {
+  const monthly=unit==='month';
+  const rows=periods.map((period,index)=>{
+    const dates=datesBetween(period.start,period.end);
+    const points=dailyTrendPoints(dates,metric);
+    const average=points.length?points.reduce((sum,point)=>sum+point.value,0)/points.length:null;
+    const name=(monthly?'Mes ':'Semana ')+(index+1);
+    return {...period,dates,points,average,name,color:trendColors[index]};
+  });
+  const scale=trendScale(rows.flatMap(row=>row.points),metric.unit);
+  const range=row=>monthly?row.label:row.start+' a '+row.end;
+  const longest=rows.reduce((longest,row)=>row.dates.length>longest.length?row.dates:longest,[]);
+  const combinedLabels=monthly?[0,7,14,21,longest.length-1].map(index=>({index,label:String(index+1)})):
+    ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'].map((label,index)=>({index,label}));
+  return `<h3>${esc(metric.label)} · evolución por ${monthly?'mes':'semana'}</h3>
+    <p>Cada punto representa un registro diario. Los períodos usan la misma escala vertical. Los días sin registros no tienen puntos.</p>
+    ${rows.map(row=>`<section class="trend-panel" data-pdf-chart>
+      <h3>${row.name} · ${esc(range(row))}</h3>
+      ${trendLineChart(row.dates,[row],metric,{scale,showValues:row.points.length<=7})}
+      ${row.points.length?`<p class="trend-summary">Promedio: ${format(row.average)} ${metric.unit} · ${row.points.length} ${row.points.length===1?'día con registros':'días con registros'}.</p>`:''}
+    </section>`).join('')}
+    ${rows.length>1?`<section class="trend-panel" data-pdf-chart="combined">
+      <h3>${monthly?'Todos los meses juntos':'Todas las semanas juntas'}</h3>
+      <p>${monthly?'Las líneas se alinean por día del mes.':'Las líneas se alinean de lunes a domingo.'}</p>
+      ${trendLineChart(longest,rows,metric,{scale,labels:combinedLabels})}
+      <div class="trend-legend">${rows.map(row=>`<p data-pdf-color="${row.color}"><span style="--trend-color:${row.color}" aria-hidden="true"></span>${row.name} · ${esc(range(row))}${row.points.length?'':' · Sin registros'}</p>`).join('')}</div>
+    </section>`:''}`;
 }
 function showMyProgrammeReport(kind='',options={}) {
   if(kind==='summary') return showProgrammeSummaryReport();
@@ -1939,20 +1967,20 @@ function showMyProgrammeReport(kind='',options={}) {
   }
   const anchor=options.date||selected;
   const unit=active==='food'?'week':options.unit==='month'?'month':'week';
-  const count=active==='charts'&&[2,3,4].includes(options.count)?options.count:active==='charts'?4:1;
+  const count=active==='charts'&&[1,2,3,4].includes(options.count)?options.count:active==='charts'?4:1;
   const metricIndex=programmeMetrics[options.metric]?Number(options.metric):0;
   const periods=programmePeriods(anchor,unit,count);
   const name=state.profile.name||client?.name||'Mi registro';
-  const body=active==='food'?reportFoodWeek(periods[0]):active==='body'?reportBodyPeriod(periods[0]):reportComparisonChart(periods,programmeMetrics[metricIndex]);
+  const body=active==='food'?reportFoodWeek(periods[0]):active==='body'?reportBodyPeriod(periods[0]):reportComparisonChart(periods,programmeMetrics[metricIndex],unit);
   openDialog(`<div id="client-report-print" class="stack">
     <div class="row report-controls">${action('Elegir informe','my-programme-report')}${action('Descargar PDF','my-programme-download','','primary')}${action('Cerrar','close')}</div>
     <form id="my-programme-report-filters" class="stack report-controls" data-kind="${active}">
       <div class="fields">
       <label>${active==='charts'?'Fecha del último período':'Elige una fecha del período'}<input type="date" name="date" required value="${esc(anchor)}"></label>
       ${active==='food'?'':`<label>Período<select name="unit"><option value="week">Semanas</option><option value="month" ${unit==='month'?'selected':''}>Meses</option></select></label>`}
-      ${active==='charts'?`<label>Cantidad de períodos<select name="count">${[2,3,4].map(value=>`<option value="${value}" ${value===count?'selected':''}>${value}</option>`).join('')}</select></label>
+      ${active==='charts'?`<label>Cantidad de períodos<select name="count">${[1,2,3,4].map(value=>`<option value="${value}" ${value===count?'selected':''}>${value}</option>`).join('')}</select></label>
       <label>Qué quieres comparar<select name="metric">${programmeMetrics.map(({label},index)=>`<option value="${index}" ${index===metricIndex?'selected':''}>${esc(label)}</option>`).join('')}</select></label>`:''}
-      </div><button class="primary">Ver período</button>
+      </div><button class="primary">${active==='charts'?'Ver gráficos':'Ver período'}</button>
     </form>
     <article id="my-programme-document" data-report="${active}" data-period="${esc(periods[0].start)}_${esc(periods.at(-1).end)}"><h2>Pulso Vital · ${programmeReportKinds[active]}</h2>
       <p><strong>${esc(name)}</strong> · ${esc(periods[0].start)} a ${esc(periods.at(-1).end)}</p>
