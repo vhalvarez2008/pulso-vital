@@ -1003,7 +1003,13 @@ const breakfastOptions=['Pan','Queso','Huevos cocidos','Huevos revueltos (revuel
 const sleepHourOptions=['4','5','6','7','8','9','10'];
 const waterOptions=[['0 L','No tomo agua'],['500 mL','500 mL'],['1 L','1 litro'],['1,5 L','1,5 litros'],['2 L','2 litros'],['2,5 L','2,5 litros'],['3 L','3 litros']];
 const mealCounts=['1','2','3','4','5'];
-const intakeFoodOptions={
+const intakeHealthOptions={
+  pain:['Rodilla','Columna o espalda','Cuello','Hombro','Cadera','Tobillo o pie','Muñeca o mano','Ninguno'],
+  allergies:['Leche o lácteos','Huevo','Maní','Frutos secos','Trigo','Soya','Pescado','Mariscos','Sésamo','Medicamentos','Intolerancia a la lactosa','Ninguno'],
+  supplements:['Proteína en polvo','Creatina','Multivitamínico','Vitamina D','Omega 3','Hierro','Magnesio','Ninguno']
+};
+const intakeChoiceOptions={
+  ...intakeHealthOptions,
   usualBreakfast:breakfastOptions,
   preferredBreakfast:breakfastOptions,
   seafoodTypes:['Camarón','Concha','Calamar','Pulpo','Cangrejo','Mejillón','Pescado'],
@@ -1021,20 +1027,20 @@ const intakeSteps=[
     ['reportDay','¿Qué día te queda mejor para enviar el reporte, las medidas y las fotos?',['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'],true]
   ]],
   ['Alimentación',[
-    ['breakfast','¿Desayunas normalmente?',['Sí','A veces','No']],['usualBreakfast','¿Qué sueles desayunar?','food-options'],['preferredBreakfast','¿Qué desayuno prefieres?','food-options'],
+    ['breakfast','¿Desayunas normalmente?',['Sí','A veces','No']],['usualBreakfast','¿Qué sueles desayunar?','multiple-options'],['preferredBreakfast','¿Qué desayuno prefieres?','multiple-options'],
     ['variety','¿Sueles variar lo que comes?',['Sí','A veces','No']],['snack','¿Puedes hacer una media tarde?',['Sí','Depende del día','No']],
     ['meals','¿Cuántas comidas haces normalmente?',mealCounts],['possibleMeals','¿Cuántas podrías hacer si te organizas?',mealCounts],
-    ['fish','¿Comes pescado?',['Sí','A veces','No']],['seafood','¿Comes mariscos?',['Sí','No']],['seafoodTypes','¿Qué mariscos o pescados consumes?','food-options'],
+    ['fish','¿Comes pescado?',['Sí','A veces','No']],['seafood','¿Comes mariscos?',['Sí','No']],['seafoodTypes','¿Qué mariscos o pescados consumes?','multiple-options'],
     ['dairy','¿Cómo toleras la leche, el yogur y el queso?',['Los tolero','Solo algunos','No los tolero','No los consumo','No sé']],
-    ['dislikes','¿Qué alimentos no te gustan?','food-options'],['unavailable','¿Qué alimentos evitas o no consigues? (opcional)','area']
+    ['dislikes','¿Qué alimentos no te gustan?','multiple-options'],['unavailable','¿Qué alimentos evitas o no consigues? (opcional)','area']
   ]],
   ['Hábitos',[
     ['sleep','Horas habituales de sueño',sleepHourOptions],['sleepQuality','Calidad de sueño',['Buena','Regular','Mala','Varía']],
     ['water','¿Cuánta agua tomas al día?','water-amount'],['alcohol','¿Con qué frecuencia consumes alcohol?',['Nunca','Ocasionalmente','Semanalmente','A diario','Prefiero no responder']]
   ]],
   ['Salud (opcional)',[
-    ['pain','Lesiones o dolores que conviene tener en cuenta','area'],['allergies','Alergias o intolerancias','area'],
-    ['medication','Medicamentos actuales y motivo, si deseas indicarlo','area'],['supplements','Suplementos actuales','area'],
+    ['pain','Lesiones o dolores que conviene tener en cuenta','multiple-options'],['allergies','Alergias o intolerancias','multiple-options'],
+    ['medication','Medicamentos actuales y motivo, si deseas indicarlo','area'],['supplements','Suplementos actuales','multiple-options'],
     ['diagnosis','Diagnósticos o restricciones que te haya indicado un profesional','area']
   ]],
   ['Entrenamiento',[
@@ -1093,20 +1099,22 @@ function intakeValues() {
   return {first:profile.first??names.slice(0,split).join(' '),last:profile.last??names.slice(split).join(' '),email:profile.email||accountEmail,phone:profile.phone,born:profile.born,
     height:state.intakePrefill?.height??profile.height,sleep:profile.sleep,weight:state.intakePrefill?.weight??firstRecordedWeight()?.kg??state.assessment?.weight,weightUnit:state.intakePrefill?.weight!=null?state.intakePrefill.unit:'kg',goalUnit:'kg',...state.intake?.answers,...state.intakeDraft?.answers};
 }
-function intakeFoodChoices(key,label,value,seafood) {
-  const options=intakeFoodOptions[key];
+function intakeChoices(key,label,value,seafood) {
+  const options=intakeChoiceOptions[key];
+  const health=Object.hasOwn(intakeHealthOptions,key);
+  const customLabel={pain:'Otra lesión o dolor, y detalles',allergies:'Otra alergia o intolerancia, y detalles',supplements:'Otro suplemento, y detalles'}[key]||'Agregar otros alimentos';
   const previous=String(value??'').split(/\r?\n/);
   const custom=previous.filter(item=>!options.includes(item)).join('\n');
-  return `<fieldset class="meal-weekdays stack intake-food" data-food-options ${key==='seafoodTypes'?`data-seafood-types ${seafood==='Sí'?'':'hidden disabled'}`:''}>
-    <legend>${label}</legend><small>Marca lo que corresponda o agrega otro alimento.</small>
+  return `<fieldset class="meal-weekdays stack intake-food" data-multiple-options ${key==='seafoodTypes'?`data-seafood-types ${seafood==='Sí'?'':'hidden disabled'}`:''}>
+    <legend>${label}</legend><small>Marca lo que corresponda o escríbelo abajo.</small>
     <div class="intake-food-grid">${options.map(option=>`<label class="row">
       <input class="check-input" type="checkbox" name="${key}" value="${esc(option)}" ${previous.includes(option)?'checked':''}> ${option}
     </label>`).join('')}</div>
-    <label>Agregar otros alimentos<textarea name="${key}Custom" rows="2" maxlength="1200" placeholder="Ejemplo: bolón de verde">${esc(custom)}</textarea></label>
+    <label>${customLabel}<textarea name="${key}Custom" rows="2" maxlength="1200" ${health?'':'placeholder="Ejemplo: bolón de verde"'}>${esc(custom)}</textarea></label>
   </fieldset>`;
 }
-function readIntakeFoodChoices(data,key) {
-  const selected=data.getAll(key).filter(option=>intakeFoodOptions[key].includes(option));
+function readIntakeChoices(data,key) {
+  const selected=data.getAll(key).filter(option=>intakeChoiceOptions[key].includes(option));
   const custom=String(data.get(key+'Custom')??'').trim();
   if(selected.includes('Ninguno')&&!custom) return 'Ninguno';
   return [...selected.filter(option=>option!=='Ninguno'),custom].filter(Boolean).join('\n');
@@ -1140,7 +1148,7 @@ function intakeLegalLinks() {
 }
 function intakeControl([key,label,type,required],answers) {
   if(type==='water-amount') return intakeWaterControl(label,answers[key]);
-  if(type==='food-options') return intakeFoodChoices(key,label,answers[key],answers.seafood);
+  if(type==='multiple-options') return intakeChoices(key,label,answers[key],answers.seafood);
   const value=key==='sleep'?String(answers[key]??''):answers[key];
   const preserveChoice=['meals','possibleMeals','seafood','sleep'].includes(key)&&value&&!type.includes(value);
   const req=required?'required':'';
@@ -1191,11 +1199,14 @@ function intakeNotice(kind) {
     <h3>Base y acceso</h3><p>Esta ficha de prueba pide autorización para guardar las respuestas y consentimiento explícito y separado para los datos de salud. El cliente y el administrador pueden consultar las fichas que estén en el mismo navegador. Abrir videos externos o usar el dictado puede activar servicios del proveedor del video o del navegador.</p>
     <h3>Conservación y seguridad</h3><p>Los datos permanecen en el almacenamiento de este navegador hasta que se eliminen. No existe sincronización, borrado automático por plazo ni copia central. Los archivos PDF que guardes quedan bajo tu control.</p>
     <h3>Tus derechos</h3><p>Puedes corregir tu ficha o pedir al coach que borre los datos guardados en el dispositivo y que retire una autorización. La legislación ecuatoriana contempla derechos de acceso, rectificación, eliminación y otros. Para una solicitud formal se utilizará el canal del responsable una vez definido.</p>
-    <p><a href="https://www.spdp.gob.ec/docs/proteccion-de-datos-personales/cuales-son-mis-derechos/" target="_blank" rel="noopener noreferrer">Derechos de los titulares · SPDP</a></p>`:
+`:
     `<h3>Uso del programa</h3><p>Pulso Vital organiza tu plan, sesiones, medidas y avances. El coach revisa la ficha antes de personalizar las indicaciones. Trae a esa revisión cualquier recomendación de tu profesional de salud.</p>
     <h3>Herramientas automáticas</h3><p>La app calcula indicadores y organiza recordatorios con los datos que ingresas. La ficha no envía respuestas a un servicio de IA para generar un diagnóstico. El dictado, cuando lo uses, depende del navegador.</p>
     <h3>Fotos, videos, llamadas y mensajes</h3><p>Las fotos que subas son opcionales. Los enlaces a videos llevan a sitios externos. Las llamadas, mensajes, pagos y facturas se gestionan fuera de esta versión.</p>`}
-    ${action('Cerrar','close')}</article>`);
+    <div class="row">
+      ${action(privacy?'Ver términos completos':'Ver política de privacidad','intake-notice',privacy?'terms':'privacy')}
+      ${action('Cerrar','close')}
+    </div></article>`);
 }
 function receivedAssessment() {
   const data=state.assessment;
@@ -2096,8 +2107,8 @@ document.addEventListener('input',event=>{
   document.querySelector('#client-results').innerHTML=clientRows();
 });
 document.addEventListener('input',event=>{
-  if(event.target.matches('[data-food-options] textarea')&&event.target.value.trim()) {
-    const none=event.target.closest('[data-food-options]').querySelector('input[value="Ninguno"]');
+  if(event.target.matches('[data-multiple-options] textarea')&&event.target.value.trim()) {
+    const none=event.target.closest('[data-multiple-options]').querySelector('input[value="Ninguno"]');
     if(none) none.checked=false;
   }
 });
@@ -2107,8 +2118,8 @@ document.addEventListener('change',async event=>{
     const types=el.form.querySelector('[data-seafood-types]');
     types.hidden=types.disabled=el.value!=='Sí';
   }
-  if(el.matches('[data-food-options] input[type="checkbox"]:checked')) {
-    const group=el.closest('[data-food-options]');
+  if(el.matches('[data-multiple-options] input[type="checkbox"]:checked')) {
+    const group=el.closest('[data-multiple-options]');
     const none=group.querySelector('input[value="Ninguno"]');
     if(el===none) {
       group.querySelectorAll('input:checked').forEach(input=>{if(input!==none) input.checked=false;});
@@ -2283,7 +2294,7 @@ document.addEventListener('submit',event=>{
       const fields=intakeSteps[index]?.[1];
       if(!fields) return;
       const values=Object.fromEntries(fields.map(([key,,type])=>[
-        key,type==='food-options'?readIntakeFoodChoices(data,key):String(data.get(key)||'').trim()
+        key,type==='multiple-options'?readIntakeChoices(data,key):String(data.get(key)||'').trim()
       ]));
       if(index===3&&values.seafood!=='Sí') delete values.seafoodTypes;
       if(index===1) {
@@ -2536,7 +2547,13 @@ document.addEventListener('click',async event=>{
       } catch {notify('No se pudo activar el aviso en este navegador.');}
       break;
     }
-    case 'intake-notice':event.preventDefault();intakeNotice(arg);break;
+    case 'intake-notice':
+      event.preventDefault();
+      intakeNotice(arg);
+      dialog.scrollTop=0;
+      dialog.querySelector('h2')?.setAttribute('tabindex','-1');
+      dialog.querySelector('h2')?.focus();
+      break;
     case 'intake-number-step': {
       const [key,direction]=arg.split('|');
       if(!['height','weight'].includes(key)) break;
