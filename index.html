@@ -145,7 +145,16 @@ button:hover,.button-link:hover{box-shadow:0 2px 8px #1f3f2719}
 </style>
 <style>.received-answers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px}.received-answers dt{font-weight:700}.received-answers dd{margin:.3rem 0 0;white-space:pre-wrap}</style>
 <style>
-.camera-toolbar{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;background:#fff;padding:.25rem 0 .55rem;border-bottom:1px solid var(--line)}.camera-toolbar h2{margin:0}.camera-toolbar button{min-height:44px;font-weight:700;background:var(--pv-lime)}
+.camera-toolbar{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:0 .65rem;flex-wrap:wrap;background:var(--white);padding:.2rem 0 .45rem;border-bottom:1px solid var(--line)}
+.camera-toolbar h2{margin:0;padding:.35rem 0}
+.camera-toolbar-actions{display:flex;align-items:center;flex-wrap:wrap;gap:0 .65rem}
+.camera-toolbar .camera-link{min-height:44px;padding:.25rem .1rem;border:0;background:transparent;color:var(--green);font-size:.92rem;font-weight:700;text-decoration:underline;text-underline-offset:.2em}
+.camera-controls{display:grid;justify-items:center;gap:.45rem;text-align:center}
+.camera-shutter{display:grid;place-items:center;width:74px;height:74px;padding:8px;border:3px solid var(--green);border-radius:50%;background:#fff;box-shadow:0 4px 10px #173e2e22}
+.camera-shutter span{display:block;width:100%;height:100%;border-radius:50%;background:var(--green)}
+.camera-shutter:active:not(:disabled) span{transform:scale(.88)}
+.camera-shutter:disabled{opacity:.45;cursor:default}
+.camera-shutter-label{font-weight:700;color:var(--green)}
 .camera-stage{position:relative;background:#172e27;border-radius:12px;overflow:hidden;min-height:110px}.camera-stage video{width:100%;display:block}
 .camera-guide{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:2px solid #d9ffd9;border-radius:10px;pointer-events:none;box-shadow:0 0 0 100vmax #172e2739}.scale-guide{width:72%;height:32%}.pose-guide{width:58%;height:88%;display:grid;place-items:center}
 .pose-person{position:relative;display:block;width:37%;height:85%;opacity:.72;background:#e6ffee;clip-path:polygon(40% 24%,60% 24%,70% 31%,88% 64%,77% 68%,64% 44%,67% 65%,65% 100%,55% 100%,50% 70%,45% 100%,35% 100%,33% 65%,36% 44%,23% 68%,12% 64%,30% 31%);overflow:visible}.pose-guide::before{content:"";position:absolute;top:8%;width:12%;aspect-ratio:1;border-radius:50%;background:#e6ffeeae}.pose-guide:has([data-position="2"]) .pose-person,.pose-guide:has([data-position="3"]) .pose-person{width:24%}
@@ -1942,10 +1951,13 @@ function cameraStatus(message) {
   const label=dialog.querySelector('[data-camera-status]');
   if(label) label.textContent=message;
 }
-function cameraToolbar(title) {
+function cameraToolbar(title,live=false) {
   return `<div class="camera-toolbar">
-    ${action('← Volver','close')}
     <h2>${title}</h2>
+    <div class="camera-toolbar-actions">
+      ${live?action('Cambiar cámara','camera-switch','','camera-link'):action('Volver a tomar','camera-retake','','camera-link')}
+      ${action('Cerrar cámara','close','','camera-link')}
+    </div>
   </div>`;
 }
 async function openCamera(kind,facing='environment',date=selected) {
@@ -1955,11 +1967,15 @@ async function openCamera(kind,facing='environment',date=selected) {
   if(!weight&&!poses[index]) return;
   const session={kind,facing,date};
   cameraSession=session;
-  openDialog(`<section class="stack">${cameraToolbar(weight?'Fotografiar balanza':esc(poses[index]))}
+  openDialog(`<section class="stack">${cameraToolbar(weight?'Fotografiar balanza':esc(poses[index]),true)}
     <p>${weight?'Coloca solo la pantalla de la balanza dentro del recuadro. Asegúrate de que esté en kg.':poseHints[index]+' Encuadra el cuerpo entero.'}</p>
     <div class="camera-stage"><video autoplay muted playsinline></video><div class="camera-guide ${weight?'scale-guide':'pose-guide'}" aria-hidden="true">${weight?'':`<span class="pose-person" data-position="${index}"></span><span class="pose-orientation">${['Frente','Espalda','← Izquierdo','Derecho →'][index]}</span>`}</div></div>
     <p data-camera-status role="status">Abriendo la cámara…</p>
-    <div class="row">${action('Tomar foto','camera-capture','','primary')}${action('Cambiar cámara','camera-switch')}${weight?action('Ingresar peso manualmente','weight-manual'):''}</div>
+    <div class="camera-controls">
+      <button type="button" class="camera-shutter" data-action="camera-capture" aria-label="Tomar foto" disabled><span aria-hidden="true"></span></button>
+      <span class="camera-shutter-label" aria-hidden="true">Tomar foto</span>
+      ${weight?action('Ingresar peso manualmente','weight-manual'):''}
+    </div>
   </section>`);
   dialog.scrollTop=0;
   try {
@@ -1969,10 +1985,15 @@ async function openCamera(kind,facing='environment',date=selected) {
     const video=dialog.querySelector('video');
     video.srcObject=stream;
     await video.play();
-    if(cameraSession===session) cameraStatus('');
+    if(cameraSession===session) {
+      cameraStatus('');
+      dialog.querySelector('.camera-shutter').disabled=false;
+    }
   } catch {
     session.stream?.getTracks().forEach(track=>track.stop());
-    if(cameraSession===session) cameraStatus('No se pudo abrir la cámara. Revisa los permisos del navegador o elige la opción manual.');
+    if(cameraSession===session) cameraStatus(weight
+      ?'No se pudo abrir la cámara. Revisa los permisos o ingresa el peso manualmente.'
+      :'No se pudo abrir la cámara. Revisa los permisos o cierra la cámara para subir una foto.');
   }
 }
 async function readScale(canvas) {
@@ -2018,15 +2039,14 @@ async function captureCamera() {
   session.stream?.getTracks().forEach(track=>track.stop());
   session.blob=blob;
   session.preview=URL.createObjectURL(blob);
-  const retake=action('Volver a tomar','camera-retake');
   openDialog(weight?`<form id="camera-weight" class="stack">${cameraToolbar('¿Está correcto el peso?')}<img class="camera-preview" src="${session.preview}" alt="Pantalla capturada de la balanza">
     <p data-camera-status role="status">Leyendo la pantalla…</p>
     <label>Lectura en kg<input name="weight" type="text" inputmode="decimal" required></label>
-    <button class="primary">Confirmar y guardar peso</button>${retake}</form>`
+    <button class="primary">Confirmar y guardar peso</button></form>`
     :`<section class="stack">${cameraToolbar(esc(poses[Number(session.kind)]))}<img class="camera-preview" src="${session.preview}" alt="Vista previa de tu foto">
-    <p data-camera-status role="status"></p>${action('Guardar foto','camera-save-pose','','primary')}${retake}</section>`);
+    <p data-camera-status role="status"></p>${action('Guardar foto','camera-save-pose','','primary')}</section>`);
   dialog.scrollTop=0;
-  dialog.querySelector('.camera-toolbar button').focus({preventScroll:true});
+  dialog.querySelector('.camera-toolbar [data-action=close]').focus({preventScroll:true});
   if(!weight) return;
   const input=dialog.querySelector('[name=weight]');
   try {
