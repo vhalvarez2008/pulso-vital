@@ -223,6 +223,7 @@ small{font-size:.9rem}
 }
 .identity-fields [data-intake-field="height"] input::placeholder{color:#4a6846}
 </style>
+<style>.intake-number-field{display:grid;gap:.5rem}.intake-number-field button{font-weight:700;color:var(--pv-forest);background:var(--pv-wash)}</style>
 </head>
 <body>
 <section id="intro" hidden aria-label="Bienvenida"><div class="intro-content"><div class="brand-mark intro-logo" aria-hidden="true"></div><h1 id="welcome">¡Bienvenido!</h1><p class="intro-name">Pulso Vital</p><p>Cuida tu salud. Avanza a tu ritmo.</p><div class="load-track" aria-hidden="true"><div class="load-fill"></div></div></div></section>
@@ -1005,10 +1006,13 @@ function intakeValues() {
 function intakeControl([key,label,type,required],answers) {
   const value=answers[key];
   const req=required?'required':'';
-  const control=key==='height'?`<input name="height" type="text" inputmode="decimal" maxlength="24" ${req} value="${esc(value)}" placeholder="180 o 1.80" aria-describedby="intake-height-help"><small id="intake-height-help">Puedes escribir 180, 1.80 o 1,80.</small>`:Array.isArray(type)?`<select name="${key}" ${req}><option value="">Selecciona</option>${type.map(option=>`<option ${option===value?'selected':''}>${esc(option)}</option>`).join('')}</select>`
+  const control=key==='height'?`<input name="height" type="text" inputmode="decimal" maxlength="24" ${req} value="${esc(value)}" placeholder="180 o 1.80" aria-describedby="intake-height-help"><small id="intake-height-help">Puedes escribir 180, 1.80 o 1,80.</small>`:key==='weight'?`<input name="weight" type="text" inputmode="decimal" maxlength="16" ${req} value="${esc(value)}" placeholder="Ejemplo: 143,2">`:Array.isArray(type)?`<select name="${key}" ${req}><option value="">Selecciona</option>${type.map(option=>`<option ${option===value?'selected':''}>${esc(option)}</option>`).join('')}</select>`
     :type==='area'?`<textarea name="${key}" rows="3" maxlength="1200">${esc(value)}</textarea>`
     :`<input name="${key}" type="${['decimal','count','days'].includes(type)?'number':type}" ${req} value="${esc(value)}" ${type==='decimal'?'min="0" step="any"':type==='days'?'min="0" max="7" step="1"':type==='count'?'min="0" max="20" step="1"':type==='date'?`max="${dateKey()}"`:'maxlength="160"'}>`;
-  return `<label data-intake-field="${key}">${label}${control}</label>`;
+  const field=`<label data-intake-field="${key}">${label}${control}</label>`;
+  if(key!=='height'&&key!=='weight') return field;
+  const step=key==='height'?'1 cm':'0,1';
+  return `<div class="intake-number-field">${field}<div class="row">${action('− '+step,'intake-number-step',key+'|-1')}${action('+ '+step,'intake-number-step',key+'|1')}</div></div>`;
 }
 function intakeReview(answers,editable) {
   return intakeSteps.map(([title,fields],index)=>{
@@ -2056,9 +2060,13 @@ document.addEventListener('submit',event=>{
       if(!fields) return;
       const values=Object.fromEntries(fields.map(([key])=>[key,String(data.get(key)||'').trim()]));
       if(index===1) {
-        const kg=Number(values.weight)*(values.weightUnit==='lb'?.45359237:1);
+        const weight=decimalInput(values.weight);
         const height=parseTrialHeight(values.height);
-        if(!(kg>0&&kg<=700&&height>=30&&height<=300)) return notify('Revisa el peso y la estatura. Para una estatura de 180 cm puedes escribir 180 o 1.80.');
+        const kg=weight*(values.weightUnit==='lb'?.45359237:1);
+        if(!['kg','lb'].includes(values.weightUnit)) return notify('Selecciona kilos (kg) o libras (lb).');
+        if(!(kg>0&&kg<=700)) return notify('Revisa el peso. Escribe solo el número, por ejemplo 143,20.');
+        if(!(height>=30&&height<=300)) return notify('Revisa la estatura. Puedes escribir 180, 1.80 o 1,80.');
+        values.weight=String(weight);
         values.height=String(height);
       }
       if(index===5) {
@@ -2253,7 +2261,7 @@ document.addEventListener('click',async event=>{
     return;
   }
   if(!account || (trialTestOnly()&&!['logout','logout-confirm','close','trial-back','trial-restart','trial-open-program','trial-enter','my-programme-report','my-programme-print'].includes(command))) return;
-  if((intakeRequired()||(account.role==='client'&&state.intakeDraft?.editing))&&!['logout','logout-confirm','close','intake-notice','intake-back','intake-edit-step','intake-first-weight'].includes(command)) return;
+  if((intakeRequired()||(account.role==='client'&&state.intakeDraft?.editing))&&!['logout','logout-confirm','close','intake-notice','intake-back','intake-edit-step','intake-first-weight','intake-number-step'].includes(command)) return;
   switch(command) {
     case 'trial-back':trialStep=Math.max(0,trialStep-1);render();break;
     case 'trial-restart':
@@ -2278,6 +2286,20 @@ document.addEventListener('click',async event=>{
       }
       break;
     case 'intake-notice':event.preventDefault();intakeNotice(arg);break;
+    case 'intake-number-step': {
+      const [key,direction]=arg.split('|');
+      if(!['height','weight'].includes(key)) break;
+      const form=button.closest('#intake-step');
+      const input=form?.elements[key];
+      if(!input) break;
+      const height=key==='height';
+      const value=height?parseTrialHeight(input.value):decimalInput(input.value);
+      if(value==null||!Number.isFinite(value)) {input.focus();break;}
+      const step=height?1:.1;
+      const max=height?300:form.elements.weightUnit.value==='lb'?1543.2:700;
+      input.value=String(Math.max(height?30:.1,Math.min(max,Math.round((value+Number(direction)*step)*10)/10)));
+      break;
+    }
     case 'intake-first-weight': {
       const initial=firstRecordedWeight();
       const form=button.closest('#intake-step');
