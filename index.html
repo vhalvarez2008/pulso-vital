@@ -169,6 +169,10 @@ button:hover,.button-link:hover{box-shadow:0 2px 8px #1f3f2719}
 .camera-guide{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:2px solid #d9ffd9;border-radius:10px;pointer-events:none;box-shadow:0 0 0 100vmax #172e2739}.scale-guide{width:72%;height:32%}.pose-guide{width:58%;height:88%;display:grid;place-items:center}
 .pose-person{position:relative;display:block;width:37%;height:85%;opacity:.72;background:#e6ffee;clip-path:polygon(40% 24%,60% 24%,70% 31%,88% 64%,77% 68%,64% 44%,67% 65%,65% 100%,55% 100%,50% 70%,45% 100%,35% 100%,33% 65%,36% 44%,23% 68%,12% 64%,30% 31%);overflow:visible}.pose-guide::before{content:"";position:absolute;top:8%;width:12%;aspect-ratio:1;border-radius:50%;background:#e6ffeeae}.pose-guide:has([data-position="2"]) .pose-person,.pose-guide:has([data-position="3"]) .pose-person{width:24%}
 .pose-guide:has([data-position="2"])::before{transform:translateX(-13%)}.pose-guide:has([data-position="3"])::before{transform:translateX(13%)}.pose-orientation{position:absolute;bottom:2%;color:#102a21;background:#e6ffee;padding:2px 6px;border-radius:5px;font-weight:700;font-size:.75rem}#account-greeting{font-size:.88rem;font-weight:650;overflow-wrap:anywhere}.camera-preview{display:block;max-width:100%;max-height:48vh;object-fit:contain;margin:auto;border-radius:10px}.measure-step{display:grid;gap:6px}
+.measure-controls{display:grid;grid-template-columns:2.75rem minmax(0,1fr) 2.75rem;gap:.3rem;align-items:stretch}
+.measure-controls button{padding:.2rem;font-size:1.3rem;font-weight:700;background:var(--pv-lime)}
+.measure-controls input{text-align:center;font-weight:700}
+#measures button:disabled{opacity:.55;cursor:default}
 </style>
 <style>
 :root{
@@ -1065,16 +1069,31 @@ function latestBodyMeasures(days=state.days) {
   }
   return latest;
 }
-function recentMeasuresCard() {
-  const latest=latestBodyMeasures();
-  return `<section class="stack"><h3>Últimas medidas guardadas</h3>
-    <dl class="received-answers">${measured.map(name=>{
-      const entry=latest[name];
-      return `<div class="empty"><dt>${name}</dt><dd>${entry?`<strong>${format(entry.value)} cm</strong><br><small>${esc(programmeDateLabel(entry.date))}</small>`:'Sin registro'}</dd></div>`;
-    }).join('')}</dl></section>`;
+function bodyMeasureDate(preferred=selected,today=dateKey()) {
+  const controlDay=state.coachPlan?.published?.reportDay||'Domingo';
+  const weekday=(routineWeekdays.indexOf(controlDay)+1)%7;
+  if(preferred<today&&parseDate(preferred).getDay()===weekday) return preferred;
+  return shift(today,(weekday-parseDate(today).getDay()+7)%7);
+}
+function bodyMeasuresForm() {
+  const today=dateKey();
+  const date=bodyMeasureDate(selected,today);
+  const latest=latestBodyMeasures(Object.fromEntries(Object.entries(state.days||{}).filter(([key])=>key<=date)));
+  const canSave=date<=today;
+  return `<section class="card ui-card accent-amber"><form id="measures" class="stack" data-date="${date}">
+    <h2>Medidas corporales</h2>
+    <p><strong>${canSave?'Registro del':'Próximo control:'} ${esc(programmeDateLabel(date))}</strong></p>
+    <p class="muted">Los casilleros muestran tus últimos valores en centímetros.${canSave?' Ajústalos con − o + y guarda el control.':' Podrás guardar cuando llegue la fecha del control.'}</p>
+    <div class="fields">${measured.map((name,i)=>`<div class="measure-step">
+      <label for="measure-${i}">${name}</label>
+      <div class="measure-controls">
+        <button type="button" data-action="measure-step" data-arg="-1" aria-label="Reducir ${esc(name)}">−</button>
+        <input id="measure-${i}" name="measure-${i}" type="text" inputmode="decimal" maxlength="7" value="${esc(latest[name]?.value)}">
+        <button type="button" data-action="measure-step" data-arg="1" aria-label="Aumentar ${esc(name)}">+</button>
+      </div>${latest[name]?'<small>'+esc(programmeDateLabel(latest[name].date))+'</small>':''}</div>`).join('')}</div>
+    <button class="primary" ${canSave?'':'disabled'}>Guardar medidas</button></form></section>`;
 }
 function progress() {
-  const current = day();
   const dates=reportDates();
   const compareStart=monday(reportComparison||shift(monday(selected),-7));
   const reference=reportRange==='compare'?datesBetween(compareStart,shift(compareStart,6)):[];
@@ -1107,11 +1126,7 @@ function progress() {
     <article><h3>Ejercicio</h3><p>${workouts} registrado(s)</p></article>
     </div>${action('Ver resumen del día','report-day',key,'primary')}</div></details>`;
   }).join('')}</div></section>
-  <section class="card ui-card accent-amber stack"><h2>Medidas corporales</h2>
-  ${recentMeasuresCard()}
-  <form id="measures" class="stack"><h3>Registrar medidas del ${esc(programmeDateLabel(selected))}</h3>
-  <p class="muted">Día de control: ${esc(state.coachPlan?.published?.reportDay||'Domingo')}. Mide a la misma hora, con la misma postura y sin ropa gruesa.</p>
-  <div class="fields">${measured.map((name,i)=>`<div class="measure-step"><label>${name} (cm)<input name="measure-${i}" type="text" inputmode="decimal" value="${esc(current.measures?.[name])}"></label><div class="row">${action('− 0,1 cm','measure-step','-1')}${action('+ 0,1 cm','measure-step','1')}</div></div>`).join('')}</div><button class="primary">Guardar medidas</button></form></section>
+  ${bodyMeasuresForm()}
   <section class="card ui-card accent-blue"><h2>Fotos de cuerpo completo</h2><p class="muted">Aquí ves la última foto guardada de cada posición. Día de control: ${esc(state.coachPlan?.published?.reportDay||'Domingo')}. Conserva el mismo lugar, luz y encuadre.</p>
   <p><strong>Fecha para las fotos nuevas:</strong> ${esc(programmeDateLabel(selected))}</p>
   <label class="compact">Comparar con<input type="date" id="comparison" value="${esc(comparison)}"></label>
@@ -2961,11 +2976,14 @@ document.addEventListener('submit',event=>{
       break;
     case 'weight': editDay().weight=number(data.get('weight'));dialog.close();break;
     case 'measures': {
+      const date=form.dataset.date;
+      if(date!==bodyMeasureDate()||date>dateKey()) return notify('Guarda el registro en la fecha de control.');
       const values=measured.map((name,i)=>[name,decimalInput(data.get('measure-'+i))]);
       if(values.some(([,value])=>value!=null&&!(value>=1&&value<=500))) return notify('Revisa las medidas. Deben estar entre 1 y 500 cm.');
       const recorded=values.filter(([,value])=>value!=null);
       if(!recorded.length) return notify('Ingresa al menos una medida antes de guardar.');
-      editDay().measures=Object.fromEntries(recorded);
+      const entry=editDay(date);
+      entry.measures={...entry.measures,...Object.fromEntries(recorded)};
       update('Medidas guardadas.');
       return;
     }
