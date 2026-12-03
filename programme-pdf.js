@@ -86,6 +86,12 @@ function programmeReportPdf(ReportPDF, article) {
       trendChart(element);
       return;
     }
+    if (element.hasAttribute('data-pdf-revision')) {
+      const [date, change, reason] = Array.from(element.children, child => child.textContent);
+      text(date + ' · ' + change, {bold: true, keep: 6, after: 1});
+      text('Motivo: ' + reason, {after: 4});
+      return;
+    }
     if (element.hasAttribute('data-pdf-chart')) space(element.getAttribute('data-pdf-chart') === 'combined' ? 115 : 90);
     const value = element.textContent.trim();
     if (!value) return;
