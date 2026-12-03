@@ -668,7 +668,7 @@ function programme() {
   <section class="card ui-card"><div class="row between"><h2>Informe de mi programa</h2>${action('Ver informes y descargar PDF','my-programme-report','','primary')}</div><p class="muted">Consulta tus comidas registradas, peso, medidas y gráficos por semanas o meses.</p></section>
   ${assessedPlanCard()}
   ${isTrialAccount()?trialProgrammeResources(state.trialAnswers||{}):''}
-  ${routinePlanner()}`;
+  ${account?.role==='admin'?routinePlanner():assignedRoutineCard()}`;
 }
 const routineWeekdays=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
 function routineAt(index,record=state) {
@@ -693,6 +693,16 @@ function routineGroups(includeHidden=false,record=state) {
     return [{day,title,hidden,exercises:entries}];
   });
 }
+function assignedRoutineCard() {
+  const groups=routineGroups();
+  return `<section class="card ui-card stack"><div class="row between"><h2>Ejercicios del programa</h2>
+    ${groups.length?action('Abrir Rutina','page','Rutina'):''}</div>
+    ${groups.length?groups.map(({day,title,exercises})=>`<details class="programme-fold" data-fold="assigned-day-${day}">
+      <summary><span>${esc(title)}<small>${exercises.length} ${exercises.length===1?'actividad':'actividades'}</small></span></summary>
+      <div class="fold-content"><ul>${exercises.map(({routine})=>`<li>${esc(routine[1])}</li>`).join('')}</ul></div>
+    </details>`).join(''):'<p class="muted">Tu coach todavía no ha asignado actividades.</p>'}
+  </section>`;
+}
 function routinePlanner() {
   return `<section class="card ui-card"><div class="row between"><h2>Ejercicios del programa</h2>
     ${action('Añadir día o actividad','exercise-add','','primary')}${action('Abrir Rutina','page','Rutina')}</div>
@@ -708,6 +718,7 @@ function routinePlanner() {
   </section>`;
 }
 function exerciseEditor(index,preferredDay=0) {
+  if(account?.role!=='admin') return;
   const existing=index!=null?routineAt(index):null;
   if(index!=null&&!existing) return;
   const [,name,sets,reps,rest,url,warm,day,kind,minutes]=existing||['','',3,10,90,'','',preferredDay,'strength',null];
@@ -3214,6 +3225,7 @@ document.addEventListener('submit',event=>{
       return;
     }
     case 'exercise-edit': {
+      if(account.role!=='admin') return;
       const edits=state.routineEdits??={};
       const adding=form.dataset.index==='';
       const index=adding?Math.max(routines.length-1,...Object.keys(edits).map(Number))+1:Number(form.dataset.index);
@@ -3951,6 +3963,7 @@ document.addEventListener('click',async event=>{
     case 'exercise-add':exerciseEditor(null,Number(arg)||0);break;
     case 'exercise-edit':exerciseEditor(Number(arg));break;
     case 'routine-day-toggle': {
+      if(account.role!=='admin') break;
       const day=Number(arg);
       if(!routineWeekdays[day]) break;
       const hidden=state.routineHiddenDays??={};
@@ -3959,6 +3972,7 @@ document.addEventListener('click',async event=>{
       break;
     }
     case 'routine-entry-toggle': {
+      if(account.role!=='admin') break;
       const index=Number(arg);
       if(!routineAt(index)) break;
       const edit=(state.routineEdits??={})[index]??={};
