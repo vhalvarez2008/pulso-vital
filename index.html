@@ -1487,7 +1487,39 @@ function updateCoachCalories(form) {
   const output=form.querySelector('[data-coach-deficit]');
   output.textContent=energy&&target>0?`Diferencia frente a los escenarios de gasto: ${energy.scenarios.map(value=>value-target).join(' a ')} kcal/día.`:'';
 }
-const oldCoachSession=/^Día disponible registrado\./;
+const oldCoachSession=/^(Día disponible registrado\.|Caminata suave en terreno plano, al ritmo ya tolerado\.|Repasar técnica con el entrenador:|Técnica básica de torso:|Pendiente de validar por la lesión o molestia de rodilla\.|Pendiente de validar la actividad por las condiciones informadas en la ficha\.|Pendiente de confirmar restricciones y una actividad que la persona ya tolere\.)/;
+const coachStrengthGuide='https://www.nhs.uk/live-well/exercise/strength-exercises/';
+const coachVideoGuide='https://www.mayoclinic.org/healthy-lifestyle/fitness/in-depth/strength-training/art-20046031';
+const coachExerciseBank=[
+  {tag:'pecho',label:'Pecho',home:['Empuje de pared','Empuje inclinado en una superficie estable'],gym:['Press de pecho en máquina'],link:coachStrengthGuide,
+    gymLink:'https://www.mayoclinic.org/healthy-lifestyle/fitness/multimedia/chest-press/vid-20084687'},
+  {tag:'piernas',label:'Piernas',home:['Sentarse y levantarse de una silla firme','Elevación lateral de pierna con apoyo'],gym:['Sentarse y levantarse de un banco firme'],link:coachStrengthGuide},
+  {tag:'hombros',label:'Hombros',home:['Elevación lateral sin peso'],gym:['Elevación lateral con carga ligera'],link:coachVideoGuide},
+  {tag:'espalda',label:'Espalda',home:['Remo sentado con banda ligera, si dispone de banda','Retracción escapular sentado sin carga'],gym:['Remo sentado en máquina'],link:coachVideoGuide,
+    gymLink:'https://www.mayoclinic.org/healthy-lifestyle/fitness/multimedia/seated-row/vid-20084688'},
+  {tag:'brazos',label:'Brazos',home:['Curl de bíceps sentado con botellas ligeras'],gym:['Curl de bíceps con mancuernas ligeras'],link:coachStrengthGuide},
+  {tag:'pantorrillas',label:'Pantorrillas',home:['Elevación de talones con apoyo'],gym:['Elevación de talones de pie con apoyo'],link:coachStrengthGuide},
+  {tag:'abdominales',label:'Abdomen',home:['Contracción abdominal suave sentado, respirando normalmente'],gym:['Contracción abdominal suave sentado, respirando normalmente'],link:'https://www.nhs.uk/live-well/exercise/sitting-exercises/'},
+  {tag:'caminata',label:'Caminata',activity:'Caminata suave en terreno plano. Registra el tiempo que ya toleras.',link:'https://www.nhs.uk/live-well/exercise/walking-for-health/'},
+  {tag:'bicicleta',label:'Bicicleta',activity:'Bicicleta a ritmo cómodo, si ya la practicas y dispones de equipo. Registra el tiempo.',link:'https://www.nhs.uk/live-well/exercise/physical-activity-guidelines-for-adults-aged-19-to-64/'}
+];
+function coachPreferredGroups(answers,trial) {
+  const choices=seriesExerciseKey([answers.exercises,trial.sport].filter(Boolean).join(' '));
+  const selected=new Set(coachExerciseBank.filter(({tag})=>choices.split(' ').some(word=>word===tag||word+'s'===tag)).map(({tag})=>tag));
+  if(/\btorso\b/.test(choices)) {selected.add('pecho');selected.add('espalda');}
+  if(/\bcombinado\b/.test(choices)) for(const tag of ['pecho','piernas','espalda','caminata']) selected.add(tag);
+  if(!selected.size) for(const tag of ['pecho','piernas','caminata']) selected.add(tag);
+  return coachExerciseBank.filter(({tag})=>selected.has(tag));
+}
+function coachDraftSession(group,gym,light) {
+  if(group.activity) return `${group.label} · ${group.activity}
+Guía: ${group.link}`;
+  const moves=gym?group.gym:group.home;
+  const sets=light?'1 serie de 5 a 8 repeticiones con carga ligera o sin carga':'1 a 2 series de 8 repeticiones con carga ligera';
+  return `${group.label}
+${moves.map(name=>`• ${name} · ${sets}. Descansa antes de repetir si lo necesitas.`).join('\n')}
+Guía: ${gym&&group.gymLink?group.gymLink:group.link}`;
+}
 function coachExerciseDraft(answers,trial,energy) {
   const recorded=String(answers.trainingDays||'').split(/\r?\n/).filter(day=>routineWeekdays.includes(day));
   const guess=[
@@ -1502,27 +1534,35 @@ function coachExerciseDraft(answers,trial,energy) {
   const knee=context.some(value=>/rodill|menisc|rotul/i.test(seriesExerciseKey(value)));
   const held=!!context.length;
   const knownAdult=energy?.age>=20||Number(trial.age)>=20;
-  const confirmed=answers.pain==='Ninguno'||trial.limit==='Ninguna dificultad';
   const experienced=['Intermedia','Avanzada'].includes(answers.experience);
-  const lightOnly=!experienced||energy?.age>=65;
-  const walk='Caminata suave en terreno plano, al ritmo ya tolerado. Registra el tiempo. Referencia: https://www.nhs.uk/live-well/exercise/walking-for-health/';
-  const strength=answers.place==='Gimnasio'
-    ?'Repasar técnica con el entrenador: remo sentado y press de pecho con carga ligera. Ejemplo para revisar: 1 serie de 8 por ejercicio, con descanso suficiente para recuperar la técnica.'
-    :'Técnica básica de torso: empuje suave de pared y curl sentado con una botella ligera. Ejemplo para revisar: 1 serie de 8 por ejercicio. Referencia: https://www.nhs.uk/live-well/exercise/strength-exercises/';
+  const light=!experienced||energy?.age>=65;
+  const gym=answers.place==='Gimnasio'||trial.activity==='En un gimnasio';
+  const groups=coachPreferredGroups(answers,trial);
+  const sessions={};
+  let previousGroups=[];
+  for(const [index,day] of days.entries()) {
+    const key='session'+routineWeekdays.indexOf(day);
+    if(held||!knownAdult) {
+      sessions[key]=knee?'Pendiente de validar por la lesión o molestia de rodilla. Revisa la actividad autorizada antes de asignar ejercicios.':
+        'Pendiente de confirmar restricciones y una actividad que la persona ya tolere.';
+      continue;
+    }
+    const candidates=groups.length<=days.length?[groups[index%groups.length]]:
+      groups.filter((_,groupIndex)=>groupIndex%days.length===index);
+    const consecutive=index>0&&routineWeekdays.indexOf(day)-routineWeekdays.indexOf(days[index-1])===1;
+    const selectedGroups=consecutive?candidates.filter(group=>group.activity||!previousGroups.includes(group)):candidates;
+    previousGroups=selectedGroups;
+    const active=selectedGroups.length?selectedGroups:coachExerciseBank.filter(group=>group.tag==='caminata');
+    sessions[key]=active.map(group=>coachDraftSession(group,gym,light)).join('\n\n');
+  }
   return {
     availability:days.join(', '),
     dayProposal:days.length&&!recorded.length?'Días propuestos porque la ficha indica una cantidad de días. Confirma la disponibilidad real.':'',
-    ...Object.fromEntries(days.map((day,index)=>{
-      const dayIndex=routineWeekdays.indexOf(day);
-      const previous=days[index-1];
-      const consecutive=previous&&dayIndex-routineWeekdays.indexOf(previous)===1;
-      const suggestion=held?(knee?'Pendiente de validar por la lesión o molestia de rodilla. El borrador deja el día reservado y evita asignar sentadillas, zancadas y saltos.':'Pendiente de validar la actividad por las condiciones informadas en la ficha.'):
-        !confirmed||!knownAdult?'Pendiente de confirmar restricciones y una actividad que la persona ya tolere.':
-        lightOnly||consecutive||index%2===0?walk:strength;
-      return ['session'+dayIndex,suggestion];
-    }))
+    generatedSessions:sessions,
+    ...sessions
   };
 }
+
 function coachPlanSeed() {
   const answers=state.intake?.answers||{};
   const trial=state.trialAnswers||{};
@@ -1560,6 +1600,21 @@ function coachPlanEnd(start) {
 }
 function coachPlanField(label,key,value,placeholder='') {
   return `<label>${label}<textarea name="${key}" rows="2" maxlength="2200" placeholder="${esc(placeholder)}">${esc(value)}</textarea></label>`;
+}
+function coachBodyReferences() {
+  const baseline=programmeWeight(client?.enrollment).baseline;
+  const latestWaist=latestBodyMeasures().Cintura;
+  const reportedWaist=Number(state.assessment?.waist);
+  const bodyFat=decimalInput(state.assessment?.bodyFat);
+  const rows=[
+    ['Peso de referencia',baseline!=null?programmeWeightFormat(baseline)+' kg':''],
+    ['Cintura guardada',latestWaist?programmeWeightFormat(latestWaist.value)+' cm · '+programmeDateLabel(latestWaist.date):
+      reportedWaist>=1&&reportedWaist<=500?programmeWeightFormat(reportedWaist)+' cm · Evaluación inicial':''],
+    ['Grasa corporal medida',bodyFat!=null&&bodyFat>=0&&bodyFat<=100?programmeWeightFormat(bodyFat)+' %':'']
+  ].filter(([,value])=>value);
+  return rows.length?`<section class="empty stack"><h3>Datos de revisión del coach</h3>
+    <dl class="received-answers">${rows.map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>
+    <p>Usa estas mediciones con el historial, la tolerancia y las indicaciones profesionales al revisar el plan.</p></section>`:'';
 }
 function coachPlanEligibility() {
   const answers=state.intake?.answers;
@@ -1599,6 +1654,7 @@ function coachPlanPanel() {
       ${coachPlanField('Bebidas y cuándo tomarlas','drinks',draft.drinks)}
       ${coachPlanField('Porciones en gramos y combinaciones','portions',draft.portions)}
       ${coachEnergyCard(draft.energy)}
+      ${coachBodyReferences()}
       <label>Objetivo de energía ya revisado por un profesional (kcal/día, opcional)<input name="energyTarget" type="number" min="1" max="10000" step="1" value="${esc(draft.energyTarget)}"></label>
       <small data-coach-deficit></small>
       <h3>Opciones de comida</h3><p>Una línea por alimento con el formato <strong>Nombre | gramos | kcal por 100 g</strong>. El tercer valor es opcional para alimentos del catálogo. Las preparaciones y las marcas pueden cambiar el total.</p>
@@ -1649,10 +1705,17 @@ function reviewedCoachPlan(draft,oldPlan,data) {
   const change=String(data.get('change')||'').trim().slice(0,200);
   const reason=String(data.get('reason')||'').trim().slice(0,280);
   if(oldPlan&&(!change||!reason)) return {error:'Para actualizar el plan publicado, escribe qué cambió y por qué.'};
-  const {questions,preferences,availability,dayProposal,energy,...clientPlan}=draft;
+  const {questions,preferences,availability,dayProposal,energy,generatedSessions,...clientPlan}=draft;
   const sessions=draft.attachRoutine?routineGroups().map(({title,exercises})=>({title,exercises:exercises.map(({routine})=>routine)})):[];
   return {plan:{...clientPlan,end,sessions,
     revisions:[...(oldPlan?.revisions||[]),{date:dateKey(),change:change||'Publicación inicial',reason:reason||'Inicio del primer mes'}]}};
+}
+function coachPortionText(value) {
+  return String(value||'').split(/\r?\n/).map(line=>{
+    const [name,amount]=line.split('|').map(part=>part.trim());
+    const grams=decimalInput(amount);
+    return name&&grams>0&&grams<=10000?`${name} · ${programmeWeightFormat(grams)} ${grams===1?'gramo':'gramos'}`:line;
+  }).join('\n');
 }
 function coachPlanDocument(plan) {
   const section=(title,value,links=false)=>{
@@ -1676,7 +1739,7 @@ function coachPlanDocument(plan) {
       const delta=coachScenarioDelta(calories,plan.energy);
       return filled.length?`<section class="report-day"><h4>Opción ${option} · ${coachCaloriesLabel(calories)}</h4>
         ${delta?`<p>${esc(delta)}</p>`:''}
-        ${filled.map(([meal,value])=>`<h4>${meal} · ${coachCaloriesLabel(coachMenuCalories(value))}</h4><p class="assessment-text">${esc(value)}</p>`).join('')}</section>`:'';
+        ${filled.map(([meal,value])=>`<h4>${meal} · ${coachCaloriesLabel(coachMenuCalories(value))}</h4><p class="assessment-text">${esc(coachPortionText(value))}</p>`).join('')}</section>`:'';
     }).join('')}
     <h3>Entrenamiento semanal</h3>
     ${section('Lugar y equipo',[plan.place,plan.equipment].filter(Boolean).join('\n'))}
@@ -4024,9 +4087,14 @@ document.addEventListener('click',async event=>{
       if(command==='coach-plan-create'&&(previous?.draft||previous?.published)) break;
       const seed=coachPlanSeed();
       const draft={...seed,...previous?.draft};
-      for(const key of Object.keys(seed)) {
-        if((/^menu[A-D]/.test(key)&&!draft[key])||(/^session\d$/.test(key)&&(!draft[key]||oldCoachSession.test(draft[key])))) draft[key]=seed[key];
+      for(const key of Object.keys(seed)) if(/^menu[A-D]/.test(key)&&!draft[key]) draft[key]=seed[key];
+      for(const [i] of routineWeekdays.entries()) {
+        const key='session'+i;
+        const saved=previous?.draft?.[key];
+        const generated=previous?.draft?.generatedSessions?.[key];
+        if(!saved||generated===saved||oldCoachSession.test(saved)) draft[key]=seed.generatedSessions[key]||'';
       }
+      draft.generatedSessions=seed.generatedSessions;
       draft.availability=seed.availability;
       draft.dayProposal=seed.dayProposal;
       draft.energy??=seed.energy;
