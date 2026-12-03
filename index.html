@@ -1244,7 +1244,7 @@ const bmiBands=[
   {upTo:30,title:'Sobrepeso',short:'Sobrepeso',color:'#f5dc82'},
   {upTo:35,title:'Obesidad clase 1',short:'Clase 1',color:'#f1bd83'},
   {upTo:40,title:'Obesidad clase 2',short:'Clase 2',color:'#efa69c'},
-  {upTo:Infinity,title:'Obesidad clase 3',short:'Clase 3',color:'#df88a3'}
+  {upTo:Infinity,title:'Obesidad clase 3',short:'Clase 3',color:'#e77979'}
 ];
 const bmiBand=value=>bmiBands.find(band=>value<band.upTo);
 let trialStep=state.trialProgress ?? 0;
@@ -1259,13 +1259,22 @@ function trialAccess() {
   const today=dateKey();
   return !!end && today>=enrollment.start && today<end;
 }
+function trialAssessmentCompleted() {
+  return !!(state.intake?.submitted||state.trialAnswers?.completed);
+}
 function trialTestOnly() {
-  return isTrialAccount() && (!state.trialAnswers?.completed || !trialAccess() || trialEditing || showTrialResult);
+  return isTrialAccount()&&(!trialAssessmentCompleted()||!trialAccess()||trialEditing||showTrialResult);
+}
+function trialEntryActions() {
+  return `<p class="pill">${esc(trialAccessText())}</p>
+    ${trialAccess()?`<div class="row">${action('Entrar a la prueba','trial-enter','','primary')}${action('Ver mi programa','trial-open-program')}
+      ${state.trialAnswers?.completed&&!state.intake?.submitted?action('Completar ficha de bienvenida','trial-open-intake'):''}</div>`:
+      '<p>El resultado se conserva. Si necesitas abrir los demás menús, el administrador puede revisar la fecha o modalidad de tu acceso.</p>'}`;
 }
 function trialAccessText() {
   if(!isTrialAccount()) return '';
   const enrollment=client.enrollment;
-  const type=enrollmentTypes[enrollment.type];
+  const type=enrollmentTypes[currentEnrollmentKey(enrollment.type)];
   const today=dateKey();
   const end=enrollmentEnd(enrollment);
   if(today<enrollment.start) return 'La prueba comienza el '+pretty(enrollment.start)+'.';
@@ -1312,8 +1321,8 @@ function trialResult(answers,readOnly=false) {
       ]).filter(([,value])=>value).map(([label,value])=>`<li><strong>${label}:</strong> ${esc(value)}</li>`).join('')}</ul></section>
     </div><section class="empty"><h3>Tu punto de partida</h3><p>Elegiste empezar por <strong>${esc(answers.firstChange.toLocaleLowerCase('es-EC'))}</strong>. En la revisión con tu asesor, pueden acordar un primer paso que encaje con tus horarios, gustos y limitaciones.</p></section>`:''}
     <p class="muted">Puedes compartir este resumen con tu asesor para revisar qué opciones se adaptan a ti.</p>
-    ${isTrialAccount()?`<p class="pill">${esc(trialAccessText())}</p>`:''}
-    <div class="row">${!readOnly&&isTrialAccount()?(action('Ver informes y descargar PDF','my-programme-report')+(trialAccess()?action('Empezar','trial-enter','','primary')+action('Ver mi programa','trial-open-program'):'')+action('Repetir test','trial-restart')) : ''}<a href="https://www.cdc.gov/bmi/adult-calculator/bmi-categories.html" target="_blank" rel="noopener noreferrer">Referencia del IMC · CDC</a></div>
+    ${!readOnly&&isTrialAccount()?trialEntryActions():''}
+    <div class="row">${!readOnly&&isTrialAccount()?action('Ver informes y descargar PDF','my-programme-report')+action('Repetir test','trial-restart'):''}<a href="https://www.cdc.gov/bmi/adult-calculator/bmi-categories.html" target="_blank" rel="noopener noreferrer">Referencia del IMC · CDC</a></div>
   </section>`;
 }
 function parseTrialHeight(input) {
@@ -1336,6 +1345,7 @@ function trialMultiField(question,answers) {
   </fieldset><label>Otro (opcional)<input name="answer" maxlength="180" placeholder="${esc(question.placeholder)}" value="${esc(other)}"></label>`;
 }
 function trialView() {
+  if(state.intake?.submitted&&!trialEditing) return `<section class="card ui-card stack">${intakeResultContent()}${trialEntryActions()}</section>`;
   const answers=state.trialDraft||state.trialAnswers||{};
   if(state.trialAnswers?.completed && !trialEditing) return trialResult(state.trialAnswers)+trialProgrammeResources(state.trialAnswers)+pricesCard();
   const question=trialQuestions[trialStep];
@@ -1523,7 +1533,7 @@ function coachPlanSeed() {
   const source=[answers.work,answers.mealTimes,answers.obstacle,answers.foodBarrier,trial.foodBarrier].filter(Boolean);
   return {
     title:'Primer mes · '+(client.name||'Programa'),
-    start:client.enrollment?.start||dateKey(),
+    start:dateKey(),
     meals:String(count),
     ...coachMenuDraft(answers,trial,count),
     ...coachExerciseDraft(answers,trial,energy),
@@ -1551,8 +1561,15 @@ function coachPlanEnd(start) {
 function coachPlanField(label,key,value,placeholder='') {
   return `<label>${label}<textarea name="${key}" rows="2" maxlength="2200" placeholder="${esc(placeholder)}">${esc(value)}</textarea></label>`;
 }
+function coachPlanEligibility() {
+  const answers=state.intake?.answers;
+  if(!state.intake?.submitted||!answers) return 'El cliente debe entregar la ficha de bienvenida antes de generar el plan.';
+  const missing=intakeSteps.flatMap(([title,fields])=>missingIntakeField(fields,answers)?[title]:[]);
+  return missing.length?'El cliente debe completar los campos obligatorios de: '+missing.join(', ')+'.':'';
+}
 function coachPlanPanel() {
   if(!canEditCoachPlan()) return '';
+  const gate=coachPlanEligibility();
   const record=state.coachPlan||{};
   const draft=record.draft||record.published;
   const answers=state.intake?.answers||{};
@@ -1563,11 +1580,12 @@ function coachPlanPanel() {
     ['Ejercicios que afectan',answers.discomfort],['Salud reportada en el test',trial?.healthContext]
   ].filter(([,value])=>value&&value!=='Ninguno');
   return `<section class="card ui-card stack" id="coach-plan"><h2>Plan del cliente · Primer mes</h2>
-    <p>${esc(client.name)} · ${esc(enrollmentTypes[client.enrollment?.type]?.label||'Modalidad por asignar')}</p>
+    <p>${esc(client.name)} · ${esc(enrollmentTypes[currentEnrollmentKey(client.enrollment?.type)]?.label||'Modalidad por asignar')}</p>
     <p class="muted">${record.published?'Hay una versión visible para el cliente. Los ajustes del borrador se comparten al publicar de nuevo.':draft?'El borrador se guardó para continuar la revisión. El cliente lo verá cuando lo publiques.':''}</p>
-    <div class="row">${draft?action('Ver borrador','coach-plan-preview','','primary'):action('Crear borrador automático','coach-plan-create','','primary')}
-      ${draft?action('Completar menús y rutina desde la ficha','coach-plan-complete'):''}
-      ${record.published?action('Ver versión publicada y PDF','coach-plan-view')+action('Descargar plan para el cliente','coach-plan-export'):''}</div>
+    ${gate?`<p class="empty" role="status">${esc(gate)}</p>`:''}
+    <div class="row">${draft?action('Ver borrador','coach-plan-preview','','primary'):gate?'':action('Crear borrador automático','coach-plan-create','','primary')}
+      ${draft&&!gate?action('Completar menús y rutina desde la ficha','coach-plan-complete'):''}
+      ${record.published?action('Ver versión publicada y PDF','coach-plan-view'):''}</div>
     ${health.length?`<details><summary>Salud y restricciones informadas · Solo coach</summary><dl class="received-answers">${health.map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl></details>`:''}
     ${!draft?'':`<form id="coach-plan-form" class="stack">
       <label>Título<input name="title" required maxlength="140" value="${esc(draft.title)}"></label>
@@ -1610,7 +1628,7 @@ function coachPlanPanel() {
       ${coachPlanField('Seguimiento semanal y revisión del mes','review',draft.review)}
       <div class="fields"><label>Qué cambió<input name="change" maxlength="200" placeholder="Ejemplo: se ajustó la opción B"></label><label>Motivo del cambio<input name="reason" maxlength="280"></label></div>
       <label class="row"><input class="check-input" type="checkbox" name="reviewed"> Revisé las porciones, las alergias, las restricciones y las actividades antes de publicar.</label>
-      <div class="row"><button name="operation" value="draft">Guardar borrador</button><button class="primary" name="operation" value="publish">Publicar para el cliente</button></div>
+      <div class="row"><button name="operation" value="draft">Guardar borrador</button><button class="primary" name="operation" value="publish" ${gate?'disabled':''}>Publicar para el cliente</button></div>
     </form>`}
   </section>`;
 }
@@ -1646,7 +1664,7 @@ function coachPlanDocument(plan) {
   const orderedMeals=Object.keys(meals);
   return `<h2>Pulso Vital · ${esc(plan.title)}</h2>
     <p><strong>${esc(client?.name||state.profile.name)}</strong> · ${esc(programmeDateLabel(plan.start))} a ${esc(programmeDateLabel(plan.end))}</p>
-    <p>${esc(enrollmentTypes[client?.enrollment?.type]?.label||'Programa personal')} · Primer mes · ${esc(plan.meals)} comidas previstas en un día habitual.</p>
+    <p>${esc(enrollmentTypes[currentEnrollmentKey(client?.enrollment?.type)]?.label||'Programa personal')} · Primer mes · ${esc(plan.meals)} comidas previstas en un día habitual.</p>
     ${section('Alimentos que evitar o sustituir',plan.restrictions)}
     ${section('Bebidas',plan.drinks)}
     ${section('Porciones y combinaciones',plan.portions)}
@@ -1681,58 +1699,6 @@ function coachPlanDocument(plan) {
       <div class="coach-revisions" role="table" aria-label="Bitácora de cambios"><div role="row"><strong role="columnheader">Fecha</strong><strong role="columnheader">Qué cambió</strong><strong role="columnheader">Motivo</strong></div>
       ${plan.revisions.map(row=>`<div role="row" data-pdf-revision><p role="cell">${esc(row.date)}</p><p role="cell">${esc(row.change)}</p><p role="cell">${esc(row.reason)}</p></div>`).join('')}</div></section>`;
 }
-const coachPlanFileFormat='pulso-vital-plan-1';
-function exportCoachPlanFile() {
-  if(!canEditCoachPlan()||!state.coachPlan?.published) return;
-  const data={format:coachPlanFileFormat,recipient:client.name,plan:state.coachPlan.published};
-  const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
-  const link=document.createElement('a');
-  link.href=url;
-  link.download=`pulso-vital-plan-${data.plan.start}.json`;
-  link.click();
-  setTimeout(()=>URL.revokeObjectURL(url),1000);
-}
-function importCoachPlanFile(data) {
-  const source=data?.plan;
-  const dateValid=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)
-    &&value>='1900-01-01'&&dateKey(parseDate(value))===value;
-  if(data?.format!==coachPlanFileFormat||!source||!dateValid(source.start)||!dateValid(source.end)||source.start>source.end) return null;
-  const text=(value,limit=2200)=>typeof value==='string'?value.trim().slice(0,limit):'';
-  const keys=['title','start','end','meals','restrictions','drinks','portions','place','equipment','videos','sessionNotes','notes','review','followup','energyTarget',
-    ...coachPlanOptions.flatMap(letter=>Object.keys(meals).map((_,i)=>'menu'+letter+i)),
-    ...routineWeekdays.map((_,i)=>'session'+i)];
-  const plan=Object.fromEntries(keys.map(key=>[key,text(source[key])]));
-  if(!plan.title||!['2','3','4','5'].includes(plan.meals)) return null;
-  const clipped=value=>Array.isArray(value)?value.slice(0,45):[];
-  plan.sessions=clipped(source.sessions).map(section=>({
-    title:text(section?.title,120),
-    exercises:clipped(section?.exercises).filter(Array.isArray).map(row=>[
-      '',text(row[1],140),Number(row[2])||0,Number(row[3])||0,Number(row[4])||0,
-      text(row[5],600),text(row[6],180),0,row[8]==='activity'?'activity':'strength',Number(row[9])||0
-    ])
-  }));
-  plan.revisions=clipped(source.revisions).filter(row=>dateValid(row?.date)).map(row=>({
-    date:row.date,change:text(row.change,200),reason:text(row.reason,280)
-  }));
-  return {recipient:text(data.recipient,140),plan};
-}
-let pendingCoachImport;
-async function reviewCoachPlanFile(file) {
-  if(account?.role!=='client'||!file) return;
-  const receiver=account.clientId;
-  try {
-    if(file.size>300000) throw new Error('Archivo demasiado grande');
-    const imported=importCoachPlanFile(JSON.parse(await file.text()));
-    if(account?.role!=='client'||account.clientId!==receiver) return;
-    if(!imported) throw new Error('Formato incorrecto');
-    pendingCoachImport={...imported,receiver};
-    openDialog(`<section class="stack"><h2>Importar plan del coach</h2>
-      <p><strong>${esc(imported.plan.title)}</strong> · ${esc(programmeDateLabel(imported.plan.start))} a ${esc(programmeDateLabel(imported.plan.end))}</p>
-      <p>Plan destinado a: ${esc(imported.recipient||'Sin nombre')}. Ficha abierta: ${esc(client?.name||state.profile.name||'Tu cuenta')}.</p>
-      ${state.coachPlan?.published?'<p>Esta versión reemplazará la copia del plan que tienes en este dispositivo.</p>':''}
-      <div class="row">${action('Cancelar','close')}${action('Guardar plan en mi cuenta','coach-plan-import-confirm','','primary')}</div></section>`);
-  } catch {notify('El archivo no es un plan válido de Pulso Vital. Pide al coach el archivo original.');}
-}
 function publishedCoachPlanCard() {
   const plan=state.coachPlan?.published;
   const isCustomer=account?.role==='client';
@@ -1740,9 +1706,10 @@ function publishedCoachPlanCard() {
   const link=new URL(clientLink(isCustomer?client?.id:null,'Programa')+'#plan-publicado',location.href);
   return `<section class="card ui-card stack" id="plan-publicado"><h2>Plan publicado por mi coach</h2>
     ${plan?`<p>${esc(plan.title)} · hasta ${esc(programmeDateLabel(plan.end))}</p>
-    <div class="row">${action('Ver plan del primer mes y descargar PDF','coach-plan-view','','primary')}
-    ${isCustomer?action('Copiar enlace de Mi programa','coach-plan-copy',link.href):''}</div>`:'<p>Todavía no hay una versión disponible en este dispositivo.</p>'}
-    ${isCustomer?`<label>${plan?'Importar una versión nueva':'Importar archivo del coach'}<input id="coach-plan-import" type="file" accept=".json,application/json"></label>`:''}</section>`;
+    <div class="row">${action('Ver plan del primer mes','coach-plan-view')}
+    ${action('Descargar PDF del plan','coach-plan-download','','primary')}
+    ${isCustomer?action('Copiar enlace de Mi programa','coach-plan-copy',link.href):''}</div>`:
+      '<p>Todavía no hay un plan publicado disponible en este navegador.</p>'}</section>`;
 }
 function showCoachPlan(preview=false) {
   if(preview&&!canEditCoachPlan()) return;
@@ -1757,7 +1724,7 @@ function showCoachPlan(preview=false) {
     return;
   }
   openDialog(`<div id="client-report-print" class="stack"><div class="row report-controls">
-    ${action('Descargar PDF','my-programme-download','','primary')}${canEditCoachPlan()?action('Descargar plan para el cliente','coach-plan-export'):''}${action('Cerrar','close')}</div>
+    ${action('Descargar PDF','my-programme-download','','primary')}${action('Cerrar','close')}</div>
     <article id="my-programme-document" data-report="coach" data-period="${esc(plan.start)}_${esc(plan.end)}">${coachPlanDocument(plan)}</article></div>`);
   dialog.scrollTop=0;
 }
@@ -1842,7 +1809,8 @@ function missingIntakeField(fields,answers) {
   });
 }
 function intakeRequired() {
-  return account?.role==='client' && !isTrialAccount() && !state.intake?.submitted;
+  if(account?.role!=='client'||state.intake?.submitted) return false;
+  return !isTrialAccount()||!!state.intakeRequested||!(state.trialAnswers?.completed||state.trialDraft||state.trialProgress!=null);
 }
 function firstRecordedWeight(record=state) {
   const date=Object.keys(record.days||{}).sort().find(key=>{
@@ -2037,10 +2005,48 @@ function intakeNotice(kind) {
       ${action('Cerrar','close')}
     </div></article>`);
 }
+function submittedIntakeBmi(answers=state.intake?.answers) {
+  if(!answers) return null;
+  const value=decimalInput(answers.weight);
+  const kg=value*(answers.weightUnit==='lb'?.45359237:1);
+  const cm=parseTrialHeight(answers.height);
+  const asOf=state.intake?.submitted?.slice(0,10)||dateKey();
+  return adultBmi(answers.born,kg,cm,asOf);
+}
+function intakeResultContent() {
+  const answers=state.intake?.answers||{};
+  const bmi=submittedIntakeBmi(answers);
+  const value=bmi?.value;
+  const band=value==null?null:bmiBand(value);
+  const goal=answers.goalWeight&&answers.goalUnit?'Bajar '+answers.goalWeight+' '+answers.goalUnit:'';
+  const foods=[answers.preferredBreakfast,answers.dislikes,answers.unavailable];
+  return `<h2>Resultado inicial de tu ficha</h2>
+    ${band?`<p class="trial-score"><strong>${format(value)}</strong> kg/m² · IMC</p>
+      <p><strong>${esc(band.title)}</strong></p>
+      <div class="bmi-scale" aria-label="Categoría del IMC, ${esc(band.title)}"><div class="bmi-track" aria-hidden="true">${bmiBands.map(item=>`<span style="--band:${item.color}" class="${item===band?'bmi-current':''}"></span>`).join('')}</div></div>
+      <details><summary>Ver rangos del IMC</summary><ul>${bmiBands.map((item,index)=>`<li><strong>${esc(item.title)}</strong> · ${['Menos de 18,5','18,5 a menos de 25','25 a menos de 30','30 a menos de 35','35 a menos de 40','40 o más'][index]}</li>`).join('')}</ul></details>`:
+      bmi?.years<20?'<p>El semáforo del IMC de adultos se aplica desde los 20 años.</p>':'<p>Revisa la fecha de nacimiento, el peso y la estatura para calcular el IMC.</p>'}
+    <p>El IMC es una referencia de peso y estatura para orientar el seguimiento. Por sí solo no mide la grasa corporal ni diagnostica una condición.</p>
+    <div class="empty stack"><h3>Tu objetivo y preferencias</h3>
+      ${goal||answers.goal?`<p><strong>Objetivo:</strong> ${esc([goal,answers.goal].filter(Boolean).join(' · '))}</p>`:'<p>Aún puedes ajustar el objetivo desde la ficha.</p>'}
+      ${foods.some(Boolean)?`<dl class="received-answers">${['Desayuno preferido','Alimentos que no te gustan','Alimentos que evitas o no consigues'].map((label,index)=>foods[index]?`<div><dt>${label}</dt><dd>${esc(foods[index])}</dd></div>`:'').join('')}</dl>`:''}
+      ${answers.trainingDays?`<p><strong>Disponibilidad:</strong> ${esc(answers.trainingDays.split(/\r?\n/).join(', '))}</p>`:''}
+    </div>
+    <h3>Qué puedes revisar con un profesional</h3>
+    <p>Revisa una meta realista, las porciones que encajan con tus horarios y las actividades que puedes hacer. Si hay alergias, medicación o lesiones, coméntalas al validar el plan.</p>
+    <p>${state.coachPlan?.published?'El plan revisado está en Mi programa.':'Cuando el coach publique tu plan, aparecerá en Mi programa.'}</p>
+    <p><a href="https://www.cdc.gov/bmi/adult-calculator/bmi-categories.html" target="_blank" rel="noopener noreferrer">Consultar las categorías del IMC · CDC</a></p>`;
+}
+function showIntakeResult() {
+  if(!state.intake?.submitted) return;
+  openDialog(`<section class="stack">${intakeResultContent()}<div class="row">${action('Continuar','close','','primary')}</div></section>`);
+  dialog.scrollTop=0;
+}
 function savedIntakeCard(canEdit) {
   if(!state.intake?.submitted&&!canEdit) return '';
   return `<section class="card ui-card stack"><h2>Ficha de bienvenida</h2>
-    ${state.intake?.submitted?`<p class="muted">Respuestas enviadas el ${esc(programmeDateLabel(state.intake.submitted.slice(0,10)))}.</p>${intakeReview(state.intake.answers||{},false)}`:''}
+    ${state.intake?.submitted?`<p class="muted">Respuestas enviadas el ${esc(programmeDateLabel(state.intake.submitted.slice(0,10)))}.</p>
+      <div>${action('Ver resultado inicial','intake-result','','primary')}</div>${intakeReview(state.intake.answers||{},false)}`:''}
     ${canEdit?`<div class="row">${action('Corregir mi ficha','intake-reopen')}</div>${intakeLegalLinks()}`:''}
   </section>`;
 }
@@ -2073,7 +2079,7 @@ function profile() {
   const names=intakeValues();
   const fields = {'first':'Nombres completos','last':'Apellidos','born':'Fecha de nacimiento','email':'Correo electrónico','phone':'Número de celular','height':'Estatura (cm)','sleep':'Horas de sueño','objective':'Objetivo y motivación','health':'Condiciones y medicamentos reportados','habits':'Comidas habituales, snacks y obstáculos'};
   const viewingClient=account?.role==='admin'&&!!client;
-  const ownsIntake=account?.role==='client'&&!isTrialAccount();
+  const ownsIntake=account?.role==='client'&&(!isTrialAccount()||!!state.intake?.submitted);
   const legacy=!!(state.assessment?.date||state.trialAnswers?.completed);
   return `${sectionBanner('profile','Ficha de seguimiento','Consulta tus respuestas y ajusta tus recordatorios.','Persona tomando notas en un diario')}
   ${savedIntakeCard(ownsIntake)}
@@ -2523,8 +2529,7 @@ function showMyProgrammeReport(kind='',options={}) {
     </article></div>`);
   dialog.scrollTop=0;
 }
-function downloadProgrammeReport() {
-  const article=dialog.querySelector('#my-programme-document');
+function downloadProgrammeReport(article=dialog.querySelector('#my-programme-document')) {
   if(!article) return;
   const ReportPDF=window.jspdf?.jsPDF;
   if(!ReportPDF||typeof programmeReportPdf!=='function') return notify('El generador de PDF no se cargó. Vuelve a abrir Pulso Vital con internet.');
@@ -2545,7 +2550,7 @@ function showProgrammeSummaryReport() {
   const weightAt=Object.keys(state.days).sort().reverse().find(key=>day(key).weight!=null);
   const testWeight=answers?.completed?Number(answers.weight)*(answers.unit==='lb'?.45359237:1):null;
   const testBmi=answers?.age>=20?testWeight*10000/Number(answers.height)**2:null;
-  const evaluationBmi=adultBmi(state.profile.born,state.assessment?.weight,state.profile.height);
+  const evaluationBmi=submittedIntakeBmi()||adultBmi(state.profile.born,state.assessment?.weight,state.profile.height);
   const bmi=testBmi!=null?{value:testBmi,category:bmiBand(testBmi)?.title}:evaluationBmi;
   const guidance=state.assessedPlan;
   const name=state.profile.name||client?.name||'Mi registro';
@@ -2620,8 +2625,7 @@ function clientReport(id,start,end) {
     </article></div>`);
 }
 const enrollmentTypes={
-  'trial-3':{label:'Prueba de 3 días',days:3},
-  'trial-5':{label:'Prueba de 5 días',days:5},
+  'trial-5':{label:'Prueba gratis de 5 días',days:5},
   'plan-1':{label:'Programa de 1 mes',months:1,price:100},
   'plan-3':{label:'Programa de 3 meses',months:3,price:150},
   'plan-6':{label:'Programa de 6 meses',months:6,price:200},
@@ -2629,8 +2633,9 @@ const enrollmentTypes={
   'plan-12':{label:'Programa de 1 año',months:12}
 };
 let enrollmentFilter='';
+const currentEnrollmentKey=key=>key==='trial-3'?'trial-5':key;
 function enrollmentEnd(enrollment) {
-  const type=enrollmentTypes[enrollment?.type];
+  const type=enrollmentTypes[currentEnrollmentKey(enrollment?.type)];
   if(!type||!enrollment.start) return '';
   if(type.days) return shift(enrollment.start,type.days);
   const date=parseDate(enrollment.start);
@@ -2712,7 +2717,7 @@ function myProgrammeSummary() {
   const change=weight.change==null?'Sin pesajes del plan':weight.change===0?'Sin cambio':weight.change<0?programmeWeightFormat(-weight.change)+' kg de aumento':programmeWeightFormat(weight.change)+' kg menos';
   return `<section class="card ui-card programme-summary"><div class="row between"><h2>Mi programa</h2>
     ${account?.role==='admin'&&client?action('Editar fecha del plan','enrollment-edit',client.id):''}</div>
-    ${time?`<h3>${enrollmentTypes[enrollment.type].label}</h3><dl class="programme-dates">
+    ${time?`<h3>${enrollmentTypes[currentEnrollmentKey(enrollment.type)].label}</h3><dl class="programme-dates">
       <div><dt>Inicio</dt><dd><time datetime="${esc(enrollment.start)}">${esc(programmeDateLabel(enrollment.start))}</time></dd></div>
       <div><dt>Último día del programa</dt><dd><time datetime="${esc(time.last)}">${esc(programmeDateLabel(time.last))}</time></dd></div>
     </dl><div class="programme-progress"><label>Avance por días · ${programmeWeightFormat(time.percent)} %<progress value="${time.elapsed}" max="${time.total}">${programmeWeightFormat(time.percent)} %</progress></label>
@@ -2735,10 +2740,10 @@ function enrollmentSummary(item,key=dateKey()) {
   const end=enrollmentEnd(plan);
   if(!end) return 'Sin modalidad asignada';
   const status=key<plan.start?'Por iniciar':key>=end?'Finalizado':'En curso';
-  return enrollmentTypes[plan.type].label+' · '+status+' · hasta '+pretty(shift(end,-1));
+  return enrollmentTypes[currentEnrollmentKey(plan.type)].label+' · '+status+' · hasta '+pretty(shift(end,-1));
 }
 function enrollmentFields(plan={}) {
-  return `<div class="fields"><label>Modalidad<select name="enrollment"><option value="">Sin asignar</option>${Object.entries(enrollmentTypes).map(([key,type])=>`<option value="${key}" ${key===plan.type?'selected':''}>${type.label}</option>`).join('')}</select></label>
+  return `<div class="fields"><label>Modalidad<select name="enrollment" data-initial-mode="${esc(currentEnrollmentKey(plan.type))}" data-initial-date="${esc(plan.start||dateKey())}"><option value="">Sin asignar</option>${Object.entries(enrollmentTypes).map(([key,type])=>`<option value="${key}" ${key===currentEnrollmentKey(plan.type)?'selected':''}>${type.label}</option>`).join('')}</select></label>
   <label>Fecha de inicio<input name="start" type="date" required value="${esc(plan.start||dateKey())}"></label></div>`;
 }
 const currentTime = now => String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
@@ -2753,7 +2758,7 @@ function pendingChecks(record,key,time) {
 function clientRows() {
   const normal = text=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   const matches=[...clients].filter(item=>normal(item.name).includes(normal(clientFilter.trim()))&&(
-    !enrollmentFilter || (enrollmentFilter==='none'?!item.enrollment?.type:item.enrollment?.type===enrollmentFilter)))
+    !enrollmentFilter || (enrollmentFilter==='none'?!item.enrollment?.type:currentEnrollmentKey(item.enrollment?.type)===enrollmentFilter)))
     .sort((a,b)=>Number(!!a.archived)-Number(!!b.archived)||a.name.localeCompare(b.name,'es'));
   if(!matches.length) return '<p class="muted">No hay clientes que coincidan con la búsqueda.</p>';
   return matches.map(item=>{
@@ -2815,7 +2820,7 @@ function learningGuide() {
     ['Guarda tu informe','Desde el resultado de prueba o desde Programa, toca Ver informe y guardar PDF. Pulsa Guardar PDF y elige Guardar como PDF en las opciones de impresión de tu dispositivo.']
   ],'tracking')}
   ${admin?helpSteps('5. Registrar un cliente y ofrecerle un plan',[
-    ['Crea una ficha','En Clientes toca Añadir cliente, escribe el nombre y elige una prueba de 3 o 5 días o un programa de 1, 3 o 6 meses. También puedes cambiarlo después con Editar modalidad.'],
+    ['Crea una ficha','En Clientes toca Añadir cliente, escribe el nombre y elige la prueba gratis de 5 días o una de las duraciones del programa. También puedes cambiarlo después con Editar modalidad.'],
     ['Configura el acceso de prueba','Busca a la persona, abre su nombre y toca Crear usuario y contraseña. En esta versión el acceso funciona en el mismo navegador. La prueba empieza con un test y luego habilita el registro durante los días asignados.'],
     ['Presenta las opciones','Muestra los precios de abajo y explica qué incluye el acompañamiento que tú ofreces. Cuando la persona elija, cambia su modalidad y fecha de inicio en Clientes.'],
     ['Haz seguimiento','Abre Clientes → Seguimiento diario para revisar pendientes y acordar el siguiente ajuste. Usa Informe PDF para guardar el reporte individual del período.'],
@@ -3310,11 +3315,9 @@ document.addEventListener('input',event=>{
 });
 document.addEventListener('change',async event=>{
   const el=event.target;
-  if(el.id==='coach-plan-import') {
-    const file=el.files?.[0];
-    el.value='';
-    await reviewCoachPlanFile(file);
-    return;
+  if(el.matches('select[name="enrollment"]')) {
+    const start=el.form.elements.start;
+    start.value=el.value===el.dataset.initialMode?el.dataset.initialDate:dateKey();
   }
   if(el.matches('#intake-step select[name="seafood"]')) {
     const types=el.form.querySelector('[data-seafood-types]');
@@ -3403,7 +3406,7 @@ document.addEventListener('submit',event=>{
     handleAccessForm(form,data);
     return;
   }
-  if(!account || (trialTestOnly() && !['trial-step','my-programme-report-filters'].includes(form.id))) return;
+  if(!account || (trialTestOnly()&&!intakeRequired()&&!state.intakeDraft?.editing&&!['trial-step','my-programme-report-filters'].includes(form.id))) return;
   if((intakeRequired()||(account.role==='client'&&state.intakeDraft?.editing))&&!['intake-step','intake-send'].includes(form.id)) return;
   switch(form.id) {
     case 'my-programme-report-filters': {
@@ -3544,7 +3547,7 @@ document.addEventListener('submit',event=>{
       update('Preferencia de avisos pendientes guardada.');
       return;
     case 'intake-step': {
-      if(account.role!=='client'||isTrialAccount()) return;
+      if(account.role!=='client'||(isTrialAccount()&&!intakeRequired()&&!state.intakeDraft?.editing)) return;
       const draft=state.intakeDraft??={step:0,answers:{}};
       const index=draft.step;
       const fields=intakeSteps[index]?.[1];
@@ -3585,7 +3588,7 @@ document.addEventListener('submit',event=>{
       return;
     }
     case 'intake-send': {
-      if(account.role!=='client'||isTrialAccount()||!data.has('accept')||state.intakeDraft?.step!==intakeSteps.length) return;
+      if(account.role!=='client'||!data.has('accept')||state.intakeDraft?.step!==intakeSteps.length) return;
       const answers=intakeValues();
       const pendingStep=intakeSteps.findIndex(([,fields])=>missingIntakeField(fields,answers));
       if(pendingStep>=0) {
@@ -3612,15 +3615,23 @@ document.addEventListener('submit',event=>{
       state.intake={answers,submitted:new Date().toISOString(),consent:{version:intakeVersion,health:!!acceptedHealth}};
       state.profile={...state.profile,name:answers.first+' '+answers.last,first:answers.first,last:answers.last,email:answers.email,phone:answers.phone,born:answers.born,height:answers.height,sleep:answers.sleep};
       delete state.intakeDraft;
+      delete state.intakeRequested;
       page='Hoy';
-      if(save()) {render();notify('Ficha entregada en este navegador.');}
+      if(save()) {
+        showTrialResult=isTrialAccount();
+        render();
+        if(!showTrialResult) showIntakeResult();
+        window.scrollTo(0,0);
+      }
       return;
     }
     case 'coach-plan-form': {
       if(!canEditCoachPlan()) return;
       const previous=state.coachPlan||{};
-      const draft=coachPlanPayload(data,previous.draft||previous.published||coachPlanSeed());
       const publish=event.submitter?.value==='publish';
+      const gate=coachPlanEligibility();
+      if(gate&&(publish||!previous.draft&&!previous.published)) return notify(gate);
+      const draft=coachPlanPayload(data,previous.draft||previous.published||coachPlanSeed());
       const result=publish?reviewedCoachPlan(draft,previous.published,data):null;
       if(result?.error) return notify(result.error);
       state.coachPlan={draft,published:result?.plan||previous.published};
@@ -3835,7 +3846,7 @@ document.addEventListener('click',async event=>{
     button.setAttribute('aria-pressed',String(visible));
     return;
   }
-  if(!account || (trialTestOnly()&&!['logout','logout-confirm','close','trial-back','trial-restart','trial-open-program','trial-enter','my-programme-report','my-programme-download'].includes(command))) return;
+  if(!account || (trialTestOnly()&&!intakeRequired()&&!state.intakeDraft?.editing&&!['logout','logout-confirm','close','trial-back','trial-restart','trial-open-program','trial-enter','trial-open-intake','my-programme-report','my-programme-download'].includes(command))) return;
   if((intakeRequired()||(account.role==='client'&&state.intakeDraft?.editing))&&!['logout','logout-confirm','close','intake-notice','intake-back','intake-edit-step','intake-first-weight','intake-number-step','intake-cancel-edit'].includes(command)) return;
   switch(command) {
     case 'trial-back':trialStep=Math.max(0,trialStep-1);render();break;
@@ -3851,9 +3862,16 @@ document.addEventListener('click',async event=>{
     case 'trial-show-result':
       if(isTrialAccount()&&state.trialAnswers?.completed) {showTrialResult=true;render();window.scrollTo(0,0);}
       break;
+    case 'trial-open-intake':
+      if(isTrialAccount()&&trialAccess()&&state.trialAnswers?.completed&&!state.intake?.submitted) {
+        state.intakeRequested=true;
+        showTrialResult=false;
+        if(save()) render();
+      }
+      break;
     case 'trial-enter':
     case 'trial-open-program':
-      if(isTrialAccount()&&trialAccess()&&state.trialAnswers?.completed) {
+      if(isTrialAccount()&&trialAccess()&&trialAssessmentCompleted()) {
         showTrialResult=false;
         page=command==='trial-enter'?'Hoy':'Programa';
         render();
@@ -3911,8 +3929,9 @@ document.addEventListener('click',async event=>{
       if(index>=0&&index<intakeSteps.length&&state.intakeDraft) {state.intakeDraft.step=index;state.intakeDraft.review=true;save();render();}
       break;
     }
+    case 'intake-result':showIntakeResult();break;
     case 'intake-reopen':
-      if(account.role==='client'&&!isTrialAccount()&&state.intake?.submitted) {
+      if(account.role==='client'&&state.intake?.submitted) {
         state.intakeDraft={step:intakeSteps.length,answers:{},editing:true,healthDraft:state.intake.consent?.health};
         save();render();
       }
@@ -3973,10 +3992,16 @@ document.addEventListener('click',async event=>{
     case 'page': {
       if(!sections.includes(arg)||(arg==='Clientes'&&account.role!=='admin')) break;
       const previous=page;
+      const previousDate=selected;
+      const previousPhotoDate=progressPhotoDate;
       page=arg;
+      if(previous!==arg&&['Hoy','Rutina','Progreso'].includes(arg)) selected=dateKey();
+      if(previous!==arg&&arg==='Progreso') progressPhotoDate='';
       try {render();}
       catch(error) {
         page=previous;
+        selected=previousDate;
+        progressPhotoDate=previousPhotoDate;
         console.error(error);
         notify('No se pudo abrir esta sección.');
         break;
@@ -3993,6 +4018,8 @@ document.addEventListener('click',async event=>{
     case 'coach-plan-create':
     case 'coach-plan-complete': {
       if(!canEditCoachPlan()) break;
+      const gate=coachPlanEligibility();
+      if(gate) return notify(gate);
       const previous=state.coachPlan;
       if(command==='coach-plan-create'&&(previous?.draft||previous?.published)) break;
       const seed=coachPlanSeed();
@@ -4012,16 +4039,14 @@ document.addEventListener('click',async event=>{
     case 'open-client-plan':openClientPlan(arg);break;
     case 'coach-plan-preview':showCoachPlan(true);break;
     case 'coach-plan-view':showCoachPlan();break;
-    case 'coach-plan-export':exportCoachPlanFile();break;
-    case 'coach-plan-import-confirm': {
-      if(account.role!=='client'||!pendingCoachImport||pendingCoachImport.receiver!==account.clientId) break;
-      const previous=state.coachPlan;
-      state.coachPlan={...previous,published:pendingCoachImport.plan};
-      if(!save()) {state.coachPlan=previous;break;}
-      pendingCoachImport=undefined;
-      showCoachPlan();
-      render();
-      notify('Plan importado en Mi programa.');
+    case 'coach-plan-download': {
+      const plan=state.coachPlan?.published;
+      if(!plan) break;
+      const article=document.createElement('article');
+      article.dataset.report='coach';
+      article.dataset.period=plan.start+'_'+plan.end;
+      article.innerHTML=coachPlanDocument(plan);
+      downloadProgrammeReport(article);
       break;
     }
     case 'coach-plan-copy-questions': {
@@ -4330,7 +4355,7 @@ function mealReminderFields(item={}) {
     <fieldset class="meal-weekdays" ${repeat==='weekly'?'':'hidden'}><legend>Días de la semana</legend><p class="muted">Marca los días en que quieres oír este aviso.</p>
       ${action('Marcar lunes a viernes','meal-weekdays-workweek')}
       <div class="row">${mealWeekdays.map(([day,name])=>`<label class="row"><input class="check-input" type="checkbox" name="weekdays" value="${day}" ${repeat==='weekly'?'':'disabled'} ${item.weekdays?.includes(day)?'checked':''}> ${name}</label>`).join('')}</div></fieldset>
-    <label class="meal-date" ${repeat==='once'?'':'hidden'}>Fecha<input name="date" type="date" value="${esc(item.date)}" required ${repeat==='once'?'':'disabled'}></label>`;
+    <label class="meal-date" ${repeat==='once'?'':'hidden'}>Fecha<input name="date" type="date" value="${esc(item.date||dateKey())}" required ${repeat==='once'?'':'disabled'}></label>`;
 }
 function mealAlerts(record=state) {
   return record.mealReminders ?? (record.mealReminder ? [{...record.mealReminder,id:'legacy'}] : []);
@@ -4353,6 +4378,10 @@ function latestDue(now,matches) {
   return '';
 }
 function checkReminders(){
+  if(isTrialAccount()&&!trialAccess()&&trialAssessmentCompleted()&&!['Test','Bienvenida'].includes(main.dataset.page)) {
+    if(dialog.open) dialog.close();
+    render();
+  }
   const now=new Date();
   const time=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
   if (!account || trialTestOnly() || intakeRequired() || state.intakeDraft?.editing || dialog.open || !intro.hidden) return;
