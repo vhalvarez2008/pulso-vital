@@ -420,6 +420,9 @@ let state = blank();
 try { state = {...state,...JSON.parse(localStorage.getItem(storageKey))}; } catch {}
 const dateKey = (date = new Date()) => [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
 const parseDate = key => new Date(key+'T12:00:00');
+const proposedStart=params.get('inicio-plan')||'';
+const requestedEnrollmentStart=/^\d{4}-\d{2}-\d{2}$/.test(proposedStart)
+  &&proposedStart>='1900-01-01'&&dateKey(parseDate(proposedStart))===proposedStart?proposedStart:'';
 const shift = (key, delta) => {const date = parseDate(key); date.setDate(date.getDate()+delta); return dateKey(date);};
 const monday = key => shift(key,-((parseDate(key).getDay()+6)%7));
 const pretty = key => parseDate(key).toLocaleDateString('es-EC',{weekday:'long',day:'numeric',month:'long'});
@@ -2013,7 +2016,8 @@ async function handleAccessForm(form,data) {
     if(!user || await passwordHash(password,user.salt)!==user.hash) return feedback('Usuario o contraseña incorrectos.');
     if(user.role==='client'&&!clients.some(item=>item.id===user.clientId&&!item.archived)) return feedback('Este acceso está archivado o ya no está disponible.');
     sessionStorage.setItem(sessionKey,username);
-    location.replace(clientLink(user.clientId,seriesImportDraft?'Rutina':user.role==='admin'?'Clientes':'Hoy'));
+    const destination=clientLink(user.clientId,seriesImportDraft?'Rutina':user.role==='admin'?'Clientes':'Hoy');
+    location.replace(destination+(user.role==='admin'&&requestedEnrollmentStart?'&inicio-plan='+requestedEnrollmentStart:''));
   } catch {feedback(form.id==='client-access'?'No se pudo guardar el acceso en este navegador.':'No se pudo completar el acceso en este navegador.');}
   finally {if(submit) submit.disabled=false;}
 }
@@ -2134,12 +2138,11 @@ function reportFoodWeek(period) {
     </section>`;
   }).join('');
 }
-function reportComparisonChart(periods,metric,unit,weeklyControl=false) {
+function reportComparisonChart(periods,metric,unit) {
   const monthly=unit==='month';
   const rows=periods.map((period,index)=>{
     const dates=datesBetween(period.start,period.end);
-    const samples=dailyTrendPoints(dates,metric);
-    const points=weeklyControl&&!monthly?samples.slice(-1):samples;
+    const points=dailyTrendPoints(dates,metric);
     const average=points.length?points.reduce((sum,point)=>sum+point.value,0)/points.length:null;
     const name=(monthly?'Mes ':'Semana ')+(index+1);
     return {...period,dates,points,average,name,color:trendColors[index]};
@@ -2150,30 +2153,47 @@ function reportComparisonChart(periods,metric,unit,weeklyControl=false) {
   const combinedLabels=monthly?[0,7,14,21,longest.length-1].map(index=>({index,label:String(index+1)})):
     ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'].map((label,index)=>({index,label}));
   return `<h3>${esc(metric.label)} · evolución por ${monthly?'mes':'semana'}</h3>
-    <p>${weeklyControl?(monthly?'Se muestran los controles guardados en cada mes, incluidos los del fin de semana.':'En cada semana, de lunes a domingo, se muestra el último control guardado de esta medida.'):'Cada punto representa un registro diario.'} Se usa la misma escala en todos los gráficos.</p>
+    <p>Cada punto representa un registro diario. Se usa la misma escala en todos los gráficos.</p>
     ${rows.map(row=>`<section class="trend-panel" data-pdf-chart>
       <h3>${row.name} · ${esc(range(row))}</h3>
-      ${row.points.length||!weeklyControl?trendLineChart(row.dates,[row],metric,{scale,showValues:row.points.length<=7}):
-        `<p class="muted">${row.end>=dateKey()?'Control semanal pendiente para este período.':'Este período no tiene un control de esta medida guardado.'}</p>`}
-      ${row.points.length?weeklyControl&&!monthly?`<p class="trend-summary">Control del ${esc(programmeDateLabel(row.points[0].key))}.</p>`:
-        `<p class="trend-summary">Promedio: ${format(row.average)} ${metric.unit} · ${row.points.length} ${row.points.length===1?'día con registros':'días con registros'}.</p>`:''}
+      ${trendLineChart(row.dates,[row],metric,{scale,showValues:row.points.length<=7})}
+      ${row.points.length?`<p class="trend-summary">Promedio: ${format(row.average)} ${metric.unit} · ${row.points.length} ${row.points.length===1?'día con registros':'días con registros'}.</p>`:''}
     </section>`).join('')}
     ${rows.length>1?`<section class="trend-panel" data-pdf-chart="combined">
       <h3>${monthly?'Todos los meses juntos':'Todas las semanas juntas'}</h3>
-      ${weeklyControl?measurementTimeline(rows,metric,scale):`
-        <p>${monthly?'Las líneas se alinean por día del mes.':'Las líneas se alinean de lunes a domingo.'}</p>
-        ${trendLineChart(longest,rows,metric,{scale,labels:combinedLabels})}
-        <div class="trend-legend">${rows.map(row=>`<p data-pdf-color="${row.color}"><span style="--trend-color:${row.color}" aria-hidden="true"></span>${row.name} · ${esc(range(row))}${row.points.length?'':' · Sin registros'}</p>`).join('')}</div>`}
+      <p>${monthly?'Las líneas se alinean por día del mes.':'Las líneas se alinean de lunes a domingo.'}</p>
+      ${trendLineChart(longest,rows,metric,{scale,labels:combinedLabels})}
+      <div class="trend-legend">${rows.map(row=>`<p data-pdf-color="${row.color}"><span style="--trend-color:${row.color}" aria-hidden="true"></span>${row.name} · ${esc(range(row))}${row.points.length?'':' · Sin registros'}</p>`).join('')}</div>
     </section>`:''}`;
 }
-function measurementTimeline(rows,metric,scale) {
-  const dates=datesBetween(rows[0].start,rows.at(-1).end);
-  const points=rows.flatMap(row=>row.points).map(point=>({...point,index:dates.indexOf(point.key)}));
-  const latest=latestBodyMeasures()[metric.label];
-  const latestOutside=latest&&(latest.date<dates[0]||latest.date>dates.at(-1));
-  return `<p>Evolución por fecha de control.</p>
-    ${trendLineChart(dates,[{points,color:trendColors[0]}],metric,{scale,showValues:points.length<=7})}
-    ${latestOutside?`<p>Última medida guardada fuera del período: ${format(latest.value)} cm · ${esc(programmeDateLabel(latest.date))}.</p>`:''}`;
+function reportMeasurements(periods,metric,unit) {
+  const dates=datesBetween(periods[0].start,periods.at(-1).end);
+  const points=lastPointPerWeek(dailyTrendPoints(dates,metric));
+  const monthly=unit==='month';
+  const weekIndex=(start,key)=>elapsedDays(monday(start),monday(key))/7;
+  const series=monthly?periods.map((period,index)=>({
+    color:trendColors[index],
+    label:period.label,
+    points:points.filter(point=>point.key>=period.start&&point.key<=period.end)
+      .map(point=>({...point,index:weekIndex(period.start,point.key)}))
+  })):[{color:trendColors[0],points:points.map(point=>({...point,index:weekIndex(periods[0].start,point.key)}))}];
+  const count=monthly?Math.max(...periods.map(period=>weekIndex(period.start,period.end)+1)):periods.length;
+  const slots=Array.from({length:count},(_,index)=>monthly?index:periods[index].start);
+  const labels=slots.map((date,index)=>({index,label:monthly?'Sem. '+(index+1):
+    parseDate(date).toLocaleDateString('es-EC',{day:'numeric',month:'short'})}));
+  const first=points[0],last=points.at(-1);
+  const change=points.length>=2?Math.round((last.value-first.value)*100)/100:null;
+  const difference=change==null?'':change<0?'Bajó '+programmeWeightFormat(-change)+' cm':
+    change>0?'Subió '+programmeWeightFormat(change)+' cm':'Sin cambio en el período';
+  const missing=monthly?[]:periods.filter(period=>!points.some(point=>point.key>=period.start&&point.key<=period.end));
+  return `<section class="trend-panel" data-pdf-chart="${monthly?'combined':''}">
+    <h3>${esc(metric.label)} · ${monthly?'Controles semanales por mes':'Evolución semanal'}</h3>
+    <p>${monthly?'Cada color representa un mes. Los puntos se alinean por semana del calendario.':'Cada punto es el último control guardado de esa semana. Las fechas del eje marcan el lunes.'}</p>
+    ${trendLineChart(slots,series,metric,{labels,showValues:!monthly||series.length===1})}
+    ${monthly?`<div class="trend-legend">${series.map(row=>`<p data-pdf-color="${row.color}"><span style="--trend-color:${row.color}" aria-hidden="true"></span>${esc(row.label)} · ${row.points.length?row.points.length+' '+(row.points.length===1?'control':'controles'):'Sin controles'}</p>`).join('')}</div>`:''}
+    ${difference?`<p class="trend-summary">${difference} · ${esc(programmeDateLabel(first.key))} a ${esc(programmeDateLabel(last.key))}.</p>`:''}
+    ${missing.length?`<p>${missing.length===1?'Semana sin control':'Semanas sin control'}: ${missing.map(period=>esc(programmeDateLabel(period.start))).join(', ')}.</p>`:''}
+  </section>`;
 }
 function showMyProgrammeReport(kind='',options={}) {
   if(kind==='summary') return showProgrammeSummaryReport();
@@ -2195,7 +2215,8 @@ function showMyProgrammeReport(kind='',options={}) {
   const metricIndex=metrics[options.metric]?Number(options.metric):0;
   const periods=programmePeriods(anchor,unit,count,fromStart);
   const name=state.profile.name||client?.name||'Mi registro';
-  const body=food?reportFoodWeek(periods[0]):reportComparisonChart(periods,active==='weight'?weightTrend:metrics[metricIndex],unit,active==='measures');
+  const body=food?reportFoodWeek(periods[0]):active==='measures'?reportMeasurements(periods,metrics[metricIndex],unit):
+    reportComparisonChart(periods,active==='weight'?weightTrend:metrics[metricIndex],unit);
   openDialog(`<div id="client-report-print" class="stack">
     <div class="row report-controls">${action('Elegir informe','my-programme-report')}${action('Descargar PDF','my-programme-download','','primary')}${action('Cerrar','close')}</div>
     <form id="my-programme-report-filters" class="stack report-controls" data-kind="${active}">
@@ -2354,18 +2375,23 @@ function programmeWeight(enrollment,record=state,today=dateKey()) {
     .find(value=>value>=1&&value<=700);
   const confirmed=kilos(record.programmeWeight?.baseline,'kg');
   const baseline=confirmed>=1&&confirmed<=700?confirmed:initial?Number(record.days[initial].weight):reported;
-  const loss=kilos(answers?.goalWeight,answers?.goalUnit);
-  const desired=Number.isFinite(loss)?loss:kilos(record.assessment?.goal,'kg');
-  const configuredLoss=kilos(record.programmeWeight?.loss,'kg');
-  const legacyTarget=kilos(record.programmeWeight?.target,'kg');
-  const requested=Number.isFinite(configuredLoss)?configuredLoss:legacyTarget>=1&&legacyTarget<=baseline?baseline-legacyTarget:desired;
-  const goalLoss=baseline!=null&&requested>=0&&requested<=baseline-1?requested:null;
-  const target=goalLoss==null?null:baseline-goalLoss;
+  const intakeUnit=['kg','lb'].includes(answers?.goalUnit)?answers.goalUnit:null;
+  const intakeLoss=intakeUnit?kilos(answers?.goalWeight,intakeUnit):NaN;
+  const configured=record.programmeWeight||{};
+  const configuredLoss=kilos(configured.loss,'kg');
+  const legacyTarget=kilos(configured.target,'kg');
+  const assessmentLoss=kilos(record.assessment?.goal,'kg');
+  const fromForm=!(configuredLoss>0)&&intakeLoss>0&&intakeLoss<=699;
+  const requested=configuredLoss>0?configuredLoss:fromForm?intakeLoss:legacyTarget>=1&&legacyTarget<baseline?baseline-legacyTarget:assessmentLoss;
+  const goalLoss=requested>0&&requested<=699?requested:null;
+  const goalUnit=fromForm?intakeUnit:configuredLoss>0&&configured.lossUnit==='lb'?'lb':'kg';
+  const goalAmount=goalLoss==null?null:fromForm?Number(answers.goalWeight):goalUnit==='lb'?configured.lossAmount??goalLoss/.45359237:goalLoss;
+  const target=goalLoss!=null&&baseline!=null&&baseline-goalLoss>=1?baseline-goalLoss:null;
   const current=latest?Number(record.days[latest].weight):null;
   const change=baseline!=null&&current!=null?baseline-current:null;
-  const remaining=goalLoss!=null&&change!=null?Math.max(0,goalLoss-change):null;
+  const remaining=target!=null&&change!=null?Math.max(0,goalLoss-change):null;
   const percent=remaining==null?null:remaining===0?100:goalLoss>0?Math.min(99.9,Math.max(0,Math.round(change/goalLoss*1000)/10)):0;
-  return {baseline,initial:confirmed>=1&&confirmed<=700?null:initial,latest,current,target,goalLoss,change,remaining,percent};
+  return {baseline,initial:confirmed>=1&&confirmed<=700?null:initial,latest,current,target,goalLoss,goalUnit,goalAmount,fromForm,change,remaining,percent};
 }
 function programmeDateLabel(date) {
   return parseDate(date).toLocaleDateString('es-EC',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
@@ -2376,9 +2402,10 @@ function programmeWeightEditor() {
   const weight=programmeWeight(enrollment);
   const configured=state.programmeWeight||{};
   openDialog(`<form id="programme-weight-edit" class="stack"><h2>Editar mi meta de peso</h2>
-    <p>Indica cuántos kilos quieres bajar. Calcularemos el peso al que llegarías usando tu peso de inicio.</p>
+    <p>Indica cuánto quieres bajar. Calcularemos el peso al que llegarías usando tu peso de inicio.</p>
     <label>Peso inicial (kg)<input name="baseline" type="text" inputmode="decimal" maxlength="16" required value="${esc(configured.baseline??weight.baseline)}"></label>
-    <label>¿Cuántos kilos quieres bajar?<input name="loss" type="text" inputmode="decimal" maxlength="16" required value="${esc(weight.goalLoss==null?'':Math.round(weight.goalLoss*1000)/1000)}" placeholder="Ejemplo: 30"></label>
+    <div class="fields"><label>¿Cuánto peso quieres bajar?<input name="loss" type="text" inputmode="decimal" maxlength="16" required value="${esc(weight.goalAmount==null?'':Math.round(weight.goalAmount*1000)/1000)}" placeholder="Ejemplo: 30"></label>
+      <label>Unidad<select name="lossUnit"><option value="kg">Kilogramos (kg)</option><option value="lb" ${weight.goalUnit==='lb'?'selected':''}>Libras (lb)</option></select></label></div>
     <p id="programme-goal-preview" aria-live="polite"></p>
     <div class="row">${action('Cancelar','close')}<button class="primary">Guardar meta</button></div>
   </form>`);
@@ -2386,7 +2413,7 @@ function programmeWeightEditor() {
 }
 function updateProgrammeWeightPreview(form) {
   const baseline=decimalInput(form.elements.baseline.value);
-  const loss=decimalInput(form.elements.loss.value);
+  const loss=decimalInput(form.elements.loss.value)*(form.elements.lossUnit.value==='lb'?.45359237:1);
   const target=form.querySelector('#programme-goal-preview');
   target.textContent=loss>0&&baseline-loss>=1?'Peso previsto al alcanzar la meta: '+programmeWeightFormat(baseline-loss)+' kg.':'';
 }
@@ -2404,14 +2431,15 @@ function myProgrammeSummary() {
     <p>${time.elapsed} de ${time.total} días transcurridos · <strong>${time.remaining} días restantes</strong></p></div>`:
     '<p class="muted">Todavía no hay un plan asignado. El administrador puede elegir una modalidad y su fecha de inicio en Clientes.</p>'}
     <h3>${weight.goalLoss==null?'Mi meta de peso':'Mi meta · Bajar '+programmeWeightFormat(weight.goalLoss)+' kg'}</h3>
+    ${weight.fromForm||weight.goalUnit==='lb'?`<p class="muted">${weight.fromForm?'Meta de la ficha de bienvenida':''}${weight.goalUnit==='lb'?(weight.fromForm?' · ':'')+programmeWeightFormat(weight.goalAmount)+' lb':''}</p>`:''}
     <div class="programme-weight-row"><div class="programme-stat"><small>Peso inicial</small><strong>${weight.baseline==null?'Por registrar':programmeWeightFormat(weight.baseline)+' kg'}</strong></div>
     <div class="programme-stat"><small>Peso actual</small><strong>${weight.current==null?'Sin pesaje':programmeWeightFormat(weight.current)+' kg'}</strong></div>
     <div class="programme-stat"><small>Peso al alcanzar la meta</small><strong>${weight.target==null?'Por definir':programmeWeightFormat(weight.target)+' kg'}</strong></div></div>
     <div class="programme-progress programme-weight-progress">
-      ${weight.percent==null?'<p class="muted">Define cuántos kilos quieres bajar y guarda un pesaje para ver tu avance.</p>':`<label>Avance hacia mi meta · ${programmeWeightFormat(weight.percent)} %<progress value="${weight.percent}" max="100">${programmeWeightFormat(weight.percent)} %</progress></label>
+      ${weight.percent==null?'<p class="muted">Define cuánto quieres bajar y guarda un pesaje para ver tu avance.</p>':`<label>Avance hacia mi meta · ${programmeWeightFormat(weight.percent)} %<progress value="${weight.percent}" max="100">${programmeWeightFormat(weight.percent)} %</progress></label>
       <p><strong>${change}</strong> desde el inicio · <strong>${weight.remaining===0?'Meta alcanzada':'Faltan '+programmeWeightFormat(weight.remaining)+' kg'}</strong></p>`}
     </div>
-    <div>${action('Editar cuántos kilos quiero bajar','programme-weight-edit')}</div>
+    <div>${action('Editar mi meta de peso','programme-weight-edit')}</div>
   </section>`;
 }
 function enrollmentSummary(item,key=dateKey()) {
@@ -2448,7 +2476,9 @@ function clientRows() {
     const weight=weights[0];
     const access=Object.values(accounts).find(user=>user.role==='client'&&user.clientId===item.id);
     return `<details class="programme-fold client-row" data-fold="client-${esc(item.id)}" name="client-directory"><summary><span><strong>${esc(item.name)}</strong><small>${item.archived?'Archivado':esc(enrollmentSummary(item))}${!item.archived&&pending?' · '+pending+' pendiente(s) hoy':''}</small></span></summary><div class="fold-content"><div><p class="muted">${item.archived?'Archivado':'Activo'}${weight?' · Último peso: '+format(weight[1].weight)+' kg · '+esc(pretty(weight[0])):''}</p>${lastActivity?`<p class="muted">Último día con registro: ${esc(pretty(lastActivity))}</p>`: '<p class="muted">Sin actividad registrada</p>'}${item.sample?'':`<small>${access?'Usuario: '+esc(access.username):'Sin usuario de acceso'}</small>`}</div>
-    <div class="row">${action('Seguimiento diario','client-tracking',item.id,'primary')}${action('Editar modalidad','enrollment-edit',item.id)}<a class="button-link" href="${esc(clientLink(item.id,'Ficha'))}#coach-plan">Plan del cliente</a><a class="button-link" href="${esc(clientLink(item.id,'Progreso'))}">Ver progreso</a><a class="button-link" href="${esc(clientLink(item.id,'Ficha'))}">Editar ficha</a>
+    <div class="row">${action('Seguimiento diario','client-tracking',item.id,'primary')}${action('Editar modalidad','enrollment-edit',item.id)}
+    ${requestedEnrollmentStart&&item.enrollment?.type==='plan-6'&&item.enrollment.start!==requestedEnrollmentStart?action('Revisar inicio del '+esc(programmeDateLabel(requestedEnrollmentStart)),'enrollment-proposed',item.id):''}
+    <a class="button-link" href="${esc(clientLink(item.id,'Ficha'))}#coach-plan">Plan del cliente</a><a class="button-link" href="${esc(clientLink(item.id,'Progreso'))}">Ver progreso</a><a class="button-link" href="${esc(clientLink(item.id,'Ficha'))}">Editar ficha</a>
     ${item.sample?'':action(access?'Cambiar usuario o clave':'Crear usuario y contraseña','client-access',item.id)+action('Simular una semana','sample-week',item.id)+action('Ver ejemplo del 1 al 16','sample-period',item.id)}
     ${action(item.archived?'Reactivar':'Archivar','archive-client',item.id)}
     ${action('Eliminar','delete-client',item.id)}</div></div></details>`;
@@ -2948,6 +2978,7 @@ document.addEventListener('change',async event=>{
   if(el.id==='selected' && el.value) {selected=el.value;render();}
   if(el.id==='report-range') {reportRange=el.value;render();}
   if(el.id==='report-comparison') {reportComparison=el.value;render();}
+  if(el.matches('#programme-weight-edit select[name="lossUnit"]')) updateProgrammeWeightPreview(el.form);
   if(el.id==='progress-metric') {
     const next=Number(el.value);
     if(!Number.isInteger(next)||next<0||next>bodyMetrics.length) return;
@@ -3125,10 +3156,12 @@ document.addEventListener('submit',event=>{
     }
     case 'programme-weight-edit': {
       const baseline=decimalInput(data.get('baseline'));
-      const loss=decimalInput(data.get('loss'));
-      if(!(baseline>=1&&baseline<=700&&loss>0&&baseline-loss>=1)) return notify('Revisa el peso inicial y la cantidad de kilos que quieres bajar.');
+      const lossAmount=decimalInput(data.get('loss'));
+      const lossUnit=data.get('lossUnit')==='lb'?'lb':'kg';
+      const loss=lossAmount*(lossUnit==='lb'?.45359237:1);
+      if(!(baseline>=1&&baseline<=700&&loss>0&&baseline-loss>=1)) return notify('Revisa el peso inicial y cuánto quieres bajar.');
       const previous=state.programmeWeight;
-      state.programmeWeight={baseline,loss};
+      state.programmeWeight={baseline,loss,lossAmount,lossUnit};
       if(!save()) {state.programmeWeight=previous;return;}
       dialog.close();
       render();
@@ -3203,6 +3236,12 @@ document.addEventListener('submit',event=>{
       }
       const acceptedHealth=data.has('acceptHealth')&&state.intakeDraft.healthDraft;
       if(!acceptedHealth) for(const [key] of intakeSteps[5][1]) delete answers[key];
+      const previousAnswers=state.intake?.answers;
+      if(state.programmeWeight&&previousAnswers
+        &&['goalWeight','goalUnit'].some(key=>String(previousAnswers[key]??'')!==String(answers[key]??''))
+        &&Number(answers.goalWeight)>0&&['kg','lb'].includes(answers.goalUnit)) {
+        state.programmeWeight={baseline:state.programmeWeight.baseline};
+      }
       state.intake={answers,submitted:new Date().toISOString(),consent:{version:intakeVersion,health:!!acceptedHealth}};
       state.profile={...state.profile,name:answers.first+' '+answers.last,first:answers.first,last:answers.last,email:answers.email,phone:answers.phone,born:answers.born,height:answers.height,sleep:answers.sleep};
       delete state.intakeDraft;
@@ -3608,10 +3647,15 @@ document.addEventListener('click',async event=>{
     case 'client-tracking':openClientTracking(...arg.split('|'));break;
     case 'sample-week':openSampleWeek(arg);break;
     case 'sample-period':openSampleWeek(arg,true);break;
-    case 'enrollment-edit': {
+    case 'enrollment-edit':
+    case 'enrollment-proposed': {
       if(account.role!=='admin') break;
       const person=clients.find(item=>item.id===arg);
-      if(person) openDialog(`<form id="enrollment-edit" class="stack" data-id="${esc(person.id)}"><h2>Modalidad · ${esc(person.name)}</h2>${enrollmentFields(person.enrollment||{})}<div class="row">${action('Cancelar','close')}<button class="primary">Guardar modalidad</button></div></form>`);
+      if(!person) break;
+      const plan=person.enrollment||{};
+      if(command==='enrollment-proposed'&&(!requestedEnrollmentStart||plan.type!=='plan-6')) break;
+      const dates=command==='enrollment-proposed'?{...plan,start:requestedEnrollmentStart}:plan;
+      openDialog(`<form id="enrollment-edit" class="stack" data-id="${esc(person.id)}"><h2>Modalidad · ${esc(person.name)}</h2>${enrollmentFields(dates)}<div class="row">${action('Cancelar','close')}<button class="primary">Guardar modalidad</button></div></form>`);
       break;
     }
     case 'new-client':
