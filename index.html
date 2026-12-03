@@ -169,10 +169,10 @@ button:hover,.button-link:hover{box-shadow:0 2px 8px #1f3f2719}
 .camera-guide{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:2px solid #d9ffd9;border-radius:10px;pointer-events:none;box-shadow:0 0 0 100vmax #172e2739}.scale-guide{width:72%;height:32%}.pose-guide{width:58%;height:88%;display:grid;place-items:center}
 .pose-person{position:relative;display:block;width:37%;height:85%;opacity:.72;background:#e6ffee;clip-path:polygon(40% 24%,60% 24%,70% 31%,88% 64%,77% 68%,64% 44%,67% 65%,65% 100%,55% 100%,50% 70%,45% 100%,35% 100%,33% 65%,36% 44%,23% 68%,12% 64%,30% 31%);overflow:visible}.pose-guide::before{content:"";position:absolute;top:8%;width:12%;aspect-ratio:1;border-radius:50%;background:#e6ffeeae}.pose-guide:has([data-position="2"]) .pose-person,.pose-guide:has([data-position="3"]) .pose-person{width:24%}
 .pose-guide:has([data-position="2"])::before{transform:translateX(-13%)}.pose-guide:has([data-position="3"])::before{transform:translateX(13%)}.pose-orientation{position:absolute;bottom:2%;color:#102a21;background:#e6ffee;padding:2px 6px;border-radius:5px;font-weight:700;font-size:.75rem}#account-greeting{font-size:.88rem;font-weight:650;overflow-wrap:anywhere}.camera-preview{display:block;max-width:100%;max-height:48vh;object-fit:contain;margin:auto;border-radius:10px}.measure-step{display:grid;gap:6px}
-.measure-controls{display:grid;grid-template-columns:2.75rem minmax(0,1fr) 2.75rem;gap:.3rem;align-items:stretch}
-.measure-controls button{padding:.2rem;font-size:1.3rem;font-weight:700;background:var(--pv-lime)}
-.measure-controls input{text-align:center;font-weight:700}
-#measures button:disabled{opacity:.55;cursor:default}
+#measures .fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,12.5rem),1fr))}
+.measure-controls{display:grid;grid-template-columns:1.85rem minmax(0,1fr) 1.85rem;gap:.25rem;align-items:stretch}
+.measure-controls button{padding:0;border-radius:8px;font-size:1.05rem;font-weight:700;background:var(--pv-lime)}
+.measure-controls input{text-align:center;font-size:1.2rem;font-weight:700}
 </style>
 <style>
 :root{
@@ -1116,21 +1116,16 @@ function latestBodyMeasures(days=state.days) {
   }
   return latest;
 }
-function bodyMeasureDate(preferred=selected,today=dateKey()) {
-  const controlDay=state.coachPlan?.published?.reportDay||'Domingo';
-  const weekday=(routineWeekdays.indexOf(controlDay)+1)%7;
-  if(preferred<today&&parseDate(preferred).getDay()===weekday) return preferred;
-  return shift(today,(weekday-parseDate(today).getDay()+7)%7);
+function validBodyMeasureDate(date,today=dateKey()) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(date)&&date>='1900-01-01'&&date<=today&&dateKey(parseDate(date))===date;
 }
 function bodyMeasuresForm() {
   const today=dateKey();
-  const date=bodyMeasureDate(selected,today);
-  const latest=latestBodyMeasures(Object.fromEntries(Object.entries(state.days||{}).filter(([key])=>key<=date)));
-  const canSave=date<=today;
-  return `<section class="card ui-card accent-amber"><form id="measures" class="stack" data-date="${date}">
+  const latest=latestBodyMeasures(Object.fromEntries(Object.entries(state.days||{}).filter(([key])=>key<=today)));
+  return `<section class="card ui-card accent-amber"><form id="measures" class="stack">
     <h2>Medidas corporales</h2>
-    <p><strong>${canSave?'Registro del':'Próximo control:'} ${esc(programmeDateLabel(date))}</strong></p>
-    <p class="muted">Los casilleros muestran tus últimos valores en centímetros.${canSave?' Ajústalos con − o + y guarda el control.':' Podrás guardar cuando llegue la fecha del control.'}</p>
+    <p class="muted">Día habitual: ${esc(state.coachPlan?.published?.reportDay||'Domingo')}. Los campos muestran los últimos valores guardados en centímetros.</p>
+    <label class="compact">Fecha de la medición<input name="controlDate" type="date" required min="1900-01-01" max="${today}" value="${today}"></label>
     <div class="fields">${measured.map((name,i)=>`<div class="measure-step">
       <label for="measure-${i}">${name}</label>
       <div class="measure-controls">
@@ -1138,7 +1133,7 @@ function bodyMeasuresForm() {
         <input id="measure-${i}" name="measure-${i}" type="text" inputmode="decimal" maxlength="7" value="${esc(latest[name]?.value)}">
         <button type="button" data-action="measure-step" data-arg="1" aria-label="Aumentar ${esc(name)}">+</button>
       </div>${latest[name]?'<small>'+esc(programmeDateLabel(latest[name].date))+'</small>':''}</div>`).join('')}</div>
-    <button class="primary" ${canSave?'':'disabled'}>Guardar medidas</button></form></section>`;
+    <button class="primary">Guardar medidas</button></form></section>`;
 }
 function progress() {
   const graph=progressChartData();
@@ -1346,17 +1341,145 @@ function canEditCoachPlan() {
   return account?.role==='admin'&&!!client;
 }
 const coachPlanOptions=['A','B','C','D'];
+const coachFood={
+  'Pollo cocido':{kcal:165,words:'pollo'},
+  'Huevo cocido':{kcal:155,words:'huevo'},
+  'Lenteja cocida':{kcal:116,words:'lentejas?|legumbres?'},
+  'Frijol cocido':{kcal:127,words:'frijol(?:es)?|frejol(?:es)?|legumbres?'},
+  'Arroz cocido':{kcal:130,words:'arroz'},
+  'Verde cocido':{kcal:116,words:'verde|platano'},
+  'Papa cocida':{kcal:87,words:'papa|patata'},
+  'Avena seca':{kcal:389,words:'avena|gluten'},
+  'Pan integral':{kcal:247,words:'pan|trigo|gluten'},
+  'Tomate':{kcal:18,words:'tomate'},
+  'Zanahoria':{kcal:41,words:'zanahoria'},
+  'Aguacate':{kcal:160,words:'aguacate'},
+  'Banano':{kcal:89,words:'banano|banana|platano'},
+  'Manzana':{kcal:52,words:'manzana'},
+  'Yogur natural':{kcal:60,words:'yogur|yogurt|lactosa|leche|lacteos?|caseina'}
+};
+function coachFoodKey(text) {
+  return seriesExerciseKey(text);
+}
+function coachDraftEnergy(answers,trial) {
+  const weight=programmeWeight(client?.enrollment).baseline;
+  const kg=Number(weight??(Number(trial.weight)*(trial.unit==='lb'?.45359237:1)));
+  const cm=parseTrialHeight(answers.height||state.profile.height||trial.height);
+  const age=Number(adultBmi(answers.born||state.profile.born,kg,cm)?.years??trial.age);
+  if(!(age>=20&&age<=120&&kg>=25&&kg<=700&&cm>=100&&cm<=250)) return null;
+  const bmi=kg*10000/(cm*cm);
+  const base=10*kg+6.25*cm-5*age;
+  const constants=answers.gender==='Hombre'?[5,5]:answers.gender==='Mujer'?[-161,-161]:[-161,5];
+  const rest=constants.map(value=>Math.round(base+value));
+  return {bmi,category:bmiBand(bmi)?.title||'',age,kg,cm,rest,scenarios:[Math.round(rest[0]*1.4),Math.round(rest[1]*1.6)]};
+}
+function coachMenuDraft(answers,trial,count) {
+  const avoid=coachFoodKey([answers.allergies,answers.dislikes,answers.unavailable,answers.diagnosis,trial.foodLimit,trial.healthContext].filter(Boolean).join(' '));
+  const preferences=coachFoodKey([answers.usualBreakfast,answers.preferredBreakfast,trial.favorite,trial.preferences].filter(Boolean).join(' '));
+  const dairyAllowed=answers.dairy==='Los tolero';
+  const foodMatches=(name,text)=>new RegExp('(?:^| )('+coachFood[name].words+')(?: |$)').test(text);
+  const rotate=(names,index)=>{
+    const allowed=names.filter(name=>!foodMatches(name,avoid)&&(name!=='Yogur natural'||dairyAllowed));
+    const liked=allowed.find(name=>foodMatches(name,preferences));
+    return index===0&&liked?liked:allowed[index%allowed.length];
+  };
+  const pools={
+    protein:['Pollo cocido','Lenteja cocida','Huevo cocido','Frijol cocido'],
+    breakfast:['Avena seca','Pan integral','Verde cocido','Papa cocida'],
+    starch:['Arroz cocido','Papa cocida','Verde cocido'],
+    vegetable:['Tomate','Zanahoria'],
+    fruit:['Banano','Manzana']
+  };
+  const draft={};
+  for(const [index,letter] of coachPlanOptions.entries()) {
+    const skipsBreakfast=answers.breakfast==='No';
+    const slots=count===2?[2,4]:skipsBreakfast?(count===3?[2,3,4]:[1,2,3,4]):
+      count===5?[0,1,2,3,4]:count===4?[0,2,3,4]:[0,2,4];
+    for(const slot of slots) {
+      const main=slot===2||slot===4;
+      const collation=slot===1||slot===3;
+      const turn=index+(slot===4?1:0);
+      const starch=rotate(main?pools.starch:pools.breakfast,turn);
+      const dishes=collation?[[rotate(pools.fruit,turn),150],[rotate(['Yogur natural','Aguacate'],turn),dairyAllowed?90:60]]:
+        [[rotate(pools.protein,turn+(slot===0?2:0)),main?160:100],
+         [starch,starch==='Avena seca'?65:main?220:120],
+         [rotate(main?pools.vegetable:pools.fruit,turn),150],
+         [rotate(['Aguacate'],turn),main?65:45]];
+      draft['menu'+letter+slot]=dishes.filter(([name])=>name).map(([name,grams])=>`${name} | ${grams}`).join('\n');
+    }
+  }
+  return draft;
+}
+function coachMenuCalories(value) {
+  let total=0,known=0,missing=0;
+  for(const line of String(value||'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean)) {
+    const [name,rawGrams,rawKcal]=line.split('|').map(part=>part.trim());
+    const grams=decimalInput(rawGrams),custom=decimalInput(rawKcal);
+    const density=rawKcal?custom:Object.hasOwn(coachFood,name)?coachFood[name].kcal:null;
+    if(!(grams>0&&grams<=10000&&density>=0&&density<=900&&density!=null)) {missing++;continue;}
+    total+=grams*density/100;
+    known++;
+  }
+  return {total,known,missing};
+}
+function coachDayCalories(values,letter) {
+  return Object.keys(meals).map((_,slot)=>coachMenuCalories(values['menu'+letter+slot]))
+    .reduce((sum,row)=>({total:sum.total+row.total,known:sum.known+row.known,missing:sum.missing+row.missing}),{total:0,known:0,missing:0});
+}
+function coachCaloriesLabel(result) {
+  if(!result.known) return result.missing?'Calorías pendientes':'Sin alimentos';
+  return Math.round(result.total)+' kcal'+(result.missing?' parciales · '+result.missing+' alimento(s) sin dato':' estimadas');
+}
+function coachEnergyCard(energy) {
+  if(!energy) return '<p class="muted">Faltan datos de edad, estatura o peso para estimar el gasto.</p>';
+  const rest=energy.rest[0]===energy.rest[1]?energy.rest[0]:energy.rest.join(' a ');
+  return `<section class="empty stack"><h3>Referencias para revisar</h3>
+    <p>IMC: ${format(energy.bmi)} kg/m² · ${esc(energy.category)} · ${energy.age} años.</p>
+    <p>Gasto estimado en reposo: ${rest} kcal/día. Escenarios de gasto diario con actividad baja a ligera (1,4 a 1,6): ${energy.scenarios.join(' a ')} kcal/día.</p>
+    <p>Estas estimaciones no miden la grasa corporal ni fijan una meta calórica. Si un profesional ya indicó un objetivo diario, escríbelo para ver la diferencia estimada.</p>
+    <ul><li><a href="https://pubmed.ncbi.nlm.nih.gov/2305711/">Ecuación de Mifflin–St Jeor</a></li><li><a href="https://www.niddk.nih.gov/bwp">Planificador del NIDDK</a></li></ul>
+  </section>`;
+}
+function coachScenarioDelta(result,energy) {
+  if(!energy||!result.known||result.missing) return '';
+  const difference=energy.scenarios.map(value=>Math.round(value-result.total));
+  return `Diferencia estimada entre el gasto y esta opción: ${difference.join(' a ')} kcal/día.`;
+}
+function updateCoachCalories(form) {
+  const data=Object.fromEntries(new FormData(form));
+  const energy=state.coachPlan?.draft?.energy;
+  for(const letter of coachPlanOptions) {
+    const calories=coachDayCalories(data,letter);
+    form.querySelector('[data-coach-kcal="'+letter+'"]').textContent=coachCaloriesLabel(calories);
+    form.querySelector('[data-coach-option-delta="'+letter+'"]').textContent=coachScenarioDelta(calories,energy);
+  }
+  for(const output of form.querySelectorAll('[data-coach-meal-kcal]')) {
+    output.textContent=coachCaloriesLabel(coachMenuCalories(data[output.dataset.coachMealKcal]));
+  }
+  const target=decimalInput(data.energyTarget);
+  const output=form.querySelector('[data-coach-deficit]');
+  output.textContent=energy&&target>0?`Diferencia frente a los escenarios de gasto: ${energy.scenarios.map(value=>value-target).join(' a ')} kcal/día.`:'';
+}
 function coachPlanSeed() {
   const answers=state.intake?.answers||{};
   const trial=state.trialAnswers||{};
-  const count=Number(answers.possibleMeals||answers.meals);
+  const rawCount=Number(answers.possibleMeals||answers.meals);
+  const count=rawCount>=2&&rawCount<=5?Math.min(rawCount,answers.breakfast==='No'?4:5):3;
   const days=String(answers.trainingDays||'').split(/\r?\n/).filter(day=>routineWeekdays.includes(day));
   const preferences=[answers.usualBreakfast,answers.preferredBreakfast,trial.favorite,trial.preferences].filter(v=>v&&v!=='Ninguno');
   const source=[answers.work,answers.mealTimes,answers.obstacle,answers.foodBarrier,trial.foodBarrier].filter(Boolean);
   return {
     title:'Primer mes · '+(client.name||'Programa'),
     start:client.enrollment?.start||dateKey(),
-    meals:count>=2&&count<=5?String(count):'3',
+    meals:String(count),
+    ...coachMenuDraft(answers,trial,count),
+    energy:coachDraftEnergy(answers,trial),
+    ...Object.fromEntries(days.map(day=>{
+      const limitation=[answers.pain,answers.diagnosis,answers.discomfort,trial.healthContext].some(value=>value&&value!=='Ninguno');
+      return ['session'+routineWeekdays.indexOf(day),limitation
+        ?'Día disponible registrado. Selecciona actividad y duración según la limitación informada.'
+        :'Día disponible registrado. Revisa una caminata suave u otra actividad que la persona ya tolere.'];
+    })),
     reportDay:answers.reportDay||'Domingo',
     notes:source.join('\n'),
     preferences:preferences.join('\n'),
@@ -1366,7 +1489,7 @@ function coachPlanSeed() {
     equipment:trial.equipment||'',
     followup:'',
     drinks:'Opciones para revisar: agua simple, agua con limón sin azúcar, té o café sin azúcar y otras bebidas sin azúcar en porciones acordadas. Revisa la etiqueta si necesitas moderar el sodio o si existe alguna restricción indicada.',
-    portions:'Anota los alimentos y sus gramos. Indica si se pesan crudos o cocidos y pesa por separado los componentes de una combinación. Ejemplos para aprobar: arroz con papa, verde con yuca y frijol con lenteja. Escribe los gramos acordados de cada componente en el menú.',
+    portions:'Pesa los componentes por separado. Usa el estado indicado para cada alimento, por ejemplo arroz cocido o avena seca. Las cantidades del borrador son ejemplos de planificación y se revisan antes de publicar.',
     sessionNotes:'Las series de aproximación son ensayos del movimiento antes del trabajo principal. Usa la carga ligera y las repeticiones que se hayan indicado. En ejercicios unilaterales anota cada lado. Termina la serie si pierdes el control o aparece dolor y consulta qué variante te conviene.',
     review:'Revisar tolerancia, disponibilidad y registros al final del primer mes antes de decidir si se repite o se ajusta.'
   };
@@ -1394,7 +1517,8 @@ function coachPlanPanel() {
   ].filter(([,value])=>value&&value!=='Ninguno');
   return `<section class="card ui-card stack" id="coach-plan"><h2>Plan del cliente · Primer mes</h2>
     <p>${esc(client.name)} · ${esc(enrollmentTypes[client.enrollment?.type]?.label||'Modalidad por asignar')}</p>
-    <div class="row">${draft?'':action('Crear borrador con las respuestas','coach-plan-create','','primary')}
+    <div class="row">${draft?action('Ver borrador','coach-plan-preview','','primary'):action('Crear borrador automático','coach-plan-create','','primary')}
+      ${draft&&!draft.energy&&!coachPlanOptions.some(letter=>coachDayCalories(draft,letter).known)?action('Completar borrador anterior','coach-plan-complete'):''}
       ${record.published?action('Ver versión publicada y PDF','coach-plan-view'):''}</div>
     ${health.length?`<details><summary>Salud y restricciones informadas · Solo coach</summary><dl class="received-answers">${health.map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl></details>`:''}
     ${!draft?'':`<form id="coach-plan-form" class="stack">
@@ -1408,15 +1532,21 @@ function coachPlanPanel() {
       ${coachPlanField('Alimentos que evitar o sustituir','restrictions',draft.restrictions)}
       ${coachPlanField('Bebidas y cuándo tomarlas','drinks',draft.drinks)}
       ${coachPlanField('Porciones en gramos y combinaciones','portions',draft.portions)}
-      <h3>Opciones de comida</h3><p>Escribe cada alimento y su porción aprobada. Puedes dejar vacío un horario que la persona no use en esa opción.</p>
+      ${coachEnergyCard(draft.energy)}
+      <label>Objetivo de energía ya revisado por un profesional (kcal/día, opcional)<input name="energyTarget" type="number" min="1" max="10000" step="1" value="${esc(draft.energyTarget)}"></label>
+      <small data-coach-deficit></small>
+      <h3>Opciones de comida</h3><p>Una línea por alimento con el formato <strong>Nombre | gramos | kcal por 100 g</strong>. El tercer valor es opcional para alimentos del catálogo. Las preparaciones y las marcas pueden cambiar el total.</p>
       <details><summary>Ideas para organizar las cuatro opciones</summary>
         <ul><li>A · Desayuno, almuerzo y merienda según sus preferencias.</li><li>B · Añade una media tarde. Revisa tolerancia y alergias antes de elegir yogur, nueces o almendras.</li><li>C · Varía el desayuno. Si encaja con el plan, considera verde cocido o majado y un acompañamiento revisado.</li><li>D · Organiza almuerzo, colación y merienda si el cliente ya suele prescindir del desayuno y el coach confirma esa distribución.</li></ul>
         <p>Para las comidas principales, puedes anotar una proteína magra revisada, el carbohidrato cocido pesado aparte y los acompañamientos. Escoge alimentos compatibles con la ficha.</p>
       </details>
-      ${coachPlanOptions.map(option=>`<details class="programme-fold"><summary>Opción ${option}</summary><div class="fold-content stack">
-        ${Object.keys(meals).map((meal,i)=>coachPlanField(meal,'menu'+option+i,draft['menu'+option+i],[
-          'Ejemplo de formato: alimento cocido · gramos acordados','Alternativa opcional','Separa proteína, carbohidrato y acompañamientos','Ejemplo: colación acordada con su porción','Indica los alimentos y gramos de cada componente'
-        ][i])).join('')}
+      ${coachPlanOptions.map(option=>`<details class="programme-fold"><summary>Opción ${option} · <span data-coach-kcal="${option}">${coachCaloriesLabel(coachDayCalories(draft,option))}</span></summary><div class="fold-content stack">
+        <small data-coach-option-delta="${option}">${esc(coachScenarioDelta(coachDayCalories(draft,option),draft.energy))}</small>
+        ${Object.keys(meals).map((meal,i)=>{
+          const key='menu'+option+i;
+          return coachPlanField(meal,key,draft[key],'Nombre | gramos | kcal por 100 g')+
+            `<small data-coach-meal-kcal="${key}">${coachCaloriesLabel(coachMenuCalories(draft[key]))}</small>`;
+        }).join('')}
       </div></details>`).join('')}
       <h3>Rutina de la semana</h3>
       <p>${draft.availability?'Días de la ficha: '+esc(draft.availability)+'. ':''}Indica ejercicios o caminatas, duración, equipo, series, repeticiones, descanso y alternativas si corresponden.</p>
@@ -1437,7 +1567,7 @@ function coachPlanPanel() {
   </section>`;
 }
 function coachPlanPayload(data,draft) {
-  const fields=['title','start','meals','reportDay','preferences','questions','restrictions','drinks','portions','place','equipment','videos','sessionNotes','notes','review','followup',
+  const fields=['title','start','meals','reportDay','preferences','questions','restrictions','drinks','portions','place','equipment','videos','sessionNotes','notes','review','followup','energyTarget',
     ...coachPlanOptions.flatMap(letter=>Object.keys(meals).map((_,i)=>'menu'+letter+i)),
     ...routineWeekdays.map((_,i)=>'session'+i)];
   const result={...draft,...Object.fromEntries(fields.map(key=>[key,String(data.get(key)||'').trim().slice(0,2200)]))};
@@ -1452,7 +1582,7 @@ function reviewedCoachPlan(draft,oldPlan,data) {
   const change=String(data.get('change')||'').trim().slice(0,200);
   const reason=String(data.get('reason')||'').trim().slice(0,280);
   if(oldPlan&&(!change||!reason)) return {error:'Para actualizar el plan publicado, escribe qué cambió y por qué.'};
-  const {questions,preferences,availability,...clientPlan}=draft;
+  const {questions,preferences,availability,energy,...clientPlan}=draft;
   const sessions=draft.attachRoutine?routineGroups().map(({title,exercises})=>({title,exercises:exercises.map(({routine})=>routine)})):[];
   return {plan:{...clientPlan,end,sessions,
     revisions:[...(oldPlan?.revisions||[]),{date:dateKey(),change:change||'Publicación inicial',reason:reason||'Inicio del primer mes'}]}};
@@ -1466,10 +1596,15 @@ function coachPlanDocument(plan) {
     ${section('Alimentos que evitar o sustituir',plan.restrictions)}
     ${section('Bebidas',plan.drinks)}
     ${section('Porciones y combinaciones',plan.portions)}
+    ${plan.energyTarget?`<p>Objetivo diario revisado: ${esc(plan.energyTarget)} kcal.</p>`:''}
     <h3>Opciones de alimentación</h3><p>Alterna entre las opciones revisadas que se ajusten a tus horarios. Si un alimento no está disponible, avisa al coach para acordar un reemplazo.</p>
     ${coachPlanOptions.map(option=>{
       const filled=orderedMeals.map((meal,i)=>[meal,plan['menu'+option+i]]).filter(([,value])=>value);
-      return filled.length?`<section class="report-day"><h4>Opción ${option}</h4>${filled.map(([meal,value])=>`<h4>${meal}</h4><p class="assessment-text">${esc(value)}</p>`).join('')}</section>`:'';
+      const calories=coachDayCalories(plan,option);
+      const delta=coachScenarioDelta(calories,plan.energy);
+      return filled.length?`<section class="report-day"><h4>Opción ${option} · ${coachCaloriesLabel(calories)}</h4>
+        ${delta?`<p>${esc(delta)}</p>`:''}
+        ${filled.map(([meal,value])=>`<h4>${meal} · ${coachCaloriesLabel(coachMenuCalories(value))}</h4><p class="assessment-text">${esc(value)}</p>`).join('')}</section>`:'';
     }).join('')}
     <h3>Entrenamiento semanal</h3>
     ${section('Lugar y equipo',[plan.place,plan.equipment].filter(Boolean).join('\n'))}
@@ -1495,9 +1630,18 @@ function publishedCoachPlanCard() {
     <div class="row">${action('Ver plan del primer mes y descargar PDF','coach-plan-view','','primary')}
     ${account?.role==='client'?action('Copiar enlace de Mi programa','coach-plan-copy',link.href):''}</div></section>`;
 }
-function showCoachPlan() {
-  const plan=state.coachPlan?.published;
+function showCoachPlan(preview=false) {
+  if(preview&&!canEditCoachPlan()) return;
+  const plan=preview?state.coachPlan?.draft:state.coachPlan?.published;
   if(!plan) return;
+  if(preview) {
+    openDialog(`<div class="stack"><h2>Borrador · Solo coach</h2>
+      <p>Revisa las opciones y las calorías. El cliente verá el plan cuando lo publiques.</p>
+      <div class="row">${action('Volver a editar','close','','primary')}</div>
+      ${coachEnergyCard(plan.energy)}${coachPlanDocument({...plan,end:coachPlanEnd(plan.start)||plan.start,sessions:[],revisions:[]})}</div>`);
+    dialog.scrollTop=0;
+    return;
+  }
   openDialog(`<div id="client-report-print" class="stack"><div class="row report-controls">
     ${action('Descargar PDF','my-programme-download','','primary')}${action('Cerrar','close')}</div>
     <article id="my-programme-document" data-report="coach" data-period="${esc(plan.start)}_${esc(plan.end)}">${coachPlanDocument(plan)}</article></div>`);
@@ -2580,6 +2724,8 @@ function render() {
     `<button type="button" data-action="page" data-arg="${section}" aria-current="${section===page?'page':'false'}"><span class="nav-icon" aria-hidden="true">${icon}</span><span class="nav-label">${section==='Programa'?'Mi programa':section}</span></button>`).join('');
   const scope = client ? `<div class="client-context">Ficha de <strong>${esc(client.name)}</strong> · ${account?.role==='client'?'Acceso de cliente':`<a href="${esc(clientLink(null,'Clientes'))}">Volver a Clientes</a>${client.sample?' · Registros ficticios':' · '+action('Simular una semana','sample-week',client.id)}`}</div>` : '';
   main.innerHTML = scope+content;
+  const coachForm=page==='Ficha'?main.querySelector('#coach-plan-form'):null;
+  if(coachForm) updateCoachCalories(coachForm);
   if(oldPage!==page && typeof main.animate==='function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     main.animate([{opacity:.65,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:210,easing:'ease-out'});
   }
@@ -2941,6 +3087,7 @@ async function loadPhotos(version) {
 }
 document.addEventListener('input',event=>{
   if(event.target.matches('#programme-weight-edit input')) updateProgrammeWeightPreview(event.target.form);
+  if(event.target.closest('#coach-plan-form')&&/^(menu[A-D]|energyTarget)/.test(event.target.name||'')) updateCoachCalories(event.target.form);
   if(event.target.id!=='client-search') return;
   clientFilter=event.target.value;
   document.querySelector('#client-results').innerHTML=clientRows();
@@ -3055,15 +3202,15 @@ document.addEventListener('submit',event=>{
       break;
     case 'weight': editDay().weight=number(data.get('weight'));dialog.close();break;
     case 'measures': {
-      const date=form.dataset.date;
-      if(date!==bodyMeasureDate()||date>dateKey()) return notify('Guarda el registro en la fecha de control.');
+      const date=String(data.get('controlDate')||'');
+      if(!validBodyMeasureDate(date)) return notify('Elige la fecha real de la medición, hasta hoy.');
       const values=measured.map((name,i)=>[name,decimalInput(data.get('measure-'+i))]);
       if(values.some(([,value])=>value!=null&&!(value>=1&&value<=500))) return notify('Revisa las medidas. Deben estar entre 1 y 500 cm.');
       const recorded=values.filter(([,value])=>value!=null);
       if(!recorded.length) return notify('Ingresa al menos una medida antes de guardar.');
       const entry=editDay(date);
       entry.measures={...entry.measures,...Object.fromEntries(recorded)};
-      update('Medidas guardadas.');
+      update('Medidas guardadas para el '+programmeDateLabel(date)+'.');
       return;
     }
     case 'exercise-edit': {
@@ -3623,11 +3770,21 @@ document.addEventListener('click',async event=>{
     case 'programme-weight-edit':programmeWeightEditor();break;
     case 'progress-chart-report':showProgressChartReport();break;
     case 'coach-plan-create':
-      if(canEditCoachPlan()&&!state.coachPlan?.draft&&!state.coachPlan?.published) {
-        state.coachPlan={draft:coachPlanSeed()};
-        update('Borrador creado con las respuestas disponibles.');
-      }
+    case 'coach-plan-complete': {
+      if(!canEditCoachPlan()) break;
+      const previous=state.coachPlan;
+      if(command==='coach-plan-create'&&(previous?.draft||previous?.published)) break;
+      const seed=coachPlanSeed();
+      const draft={...seed,...previous?.draft};
+      for(const key of Object.keys(seed)) if(/^menu[A-D]/.test(key)&&!draft[key]) draft[key]=seed[key];
+      draft.energy??=seed.energy;
+      state.coachPlan={...previous,draft};
+      if(!save()) {state.coachPlan=previous;break;}
+      render();
+      showCoachPlan(true);
       break;
+    }
+    case 'coach-plan-preview':showCoachPlan(true);break;
     case 'coach-plan-view':showCoachPlan();break;
     case 'coach-plan-copy-questions': {
       if(!canEditCoachPlan()) break;
