@@ -679,7 +679,7 @@ function programme() {
 const routineWeekdays=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
 function routineAt(index,record=state) {
   const base=routines[index];
-  const change=record.routineEdits?.[index];
+  const change=record.coachRoutineEntries?.[index]||record.routineEdits?.[index];
   if(!base&&!change) return null;
   const day=change?.day??routineWeekdays.indexOf(base?.[0].split(' · ')[0]);
   const title=base&&base[0].startsWith(routineWeekdays[day]+' · ')?base[0]:routineWeekdays[day];
@@ -687,7 +687,22 @@ function routineAt(index,record=state) {
     change?.rest??base?.[4],change?.url??base?.[5],change?.warm??base?.[6],day,
     change?.kind||'strength',change?.minutes];
 }
-function routineGroups(includeHidden=false,record=state) {
+function routineGroups(includeHidden=false,record=state,fullPlan=false) {
+  const plans=!includeHidden&&account?.role==='client'?publishedCoachPlans(record.coachPlan):[];
+  if(plans.length) {
+    const week=monday(selected);
+    const displayed=fullPlan?(plans.find(plan=>plan.start<=selected&&selected<=plan.end)||plans.at(-1)):null;
+    return routineWeekdays.flatMap((title,day)=>{
+      const date=shift(week,day);
+      const period=displayed||plans.find(plan=>plan.start<=date&&date<=plan.end);
+      const indexes=period?.routineIds||[];
+      const exercises=indexes.flatMap(index=>{
+        const routine=routineAt(index,record);
+        return routine?.[7]===day?[{index,routine,hidden:false}]:[];
+      });
+      return exercises.length?[{day,title,hidden:false,exercises}]:[];
+    });
+  }
   const indexes=new Set([...routines.keys(),...Object.keys(record.routineEdits||{}).map(Number)]);
   const exercises=[...indexes].map(index=>({index,routine:routineAt(index,record),hidden:!!record.routineEdits?.[index]?.hidden}))
     .filter(entry=>entry.routine&&(includeHidden||!entry.hidden));
@@ -700,12 +715,12 @@ function routineGroups(includeHidden=false,record=state) {
   });
 }
 function assignedRoutineCard() {
-  const groups=routineGroups();
+  const groups=routineGroups(false,state,true);
   return `<section class="card ui-card stack"><div class="row between"><h2>Ejercicios del programa</h2>
     ${groups.length?action('Abrir Rutina','page','Rutina'):''}</div>
     ${groups.length?groups.map(({day,title,exercises})=>`<details class="programme-fold" data-fold="assigned-day-${day}">
       <summary><span>${esc(title)}<small>${exercises.length} ${exercises.length===1?'actividad':'actividades'}</small></span></summary>
-      <div class="fold-content"><ul>${exercises.map(({routine})=>`<li>${esc(routine[1])}</li>`).join('')}</ul></div>
+      <div class="fold-content"><ul>${exercises.map(({routine})=>`<li>${esc(routine[1])}${routine[5]?` · <a href="${esc(routine[5])}" target="_blank" rel="noopener noreferrer">Ver video o guía</a>`:''}</li>`).join('')}</ul></div>
     </details>`).join(''):'<p class="muted">Tu coach todavía no ha asignado actividades.</p>'}
   </section>`;
 }
@@ -1492,7 +1507,7 @@ function updateCoachCalories(form) {
   output.textContent=energy&&target>0?`Diferencia frente a los escenarios de gasto: ${energy.scenarios.map(value=>value-target).join(' a ')} kcal/día.`:'';
 }
 const oldCoachSession=/^(Día disponible registrado\.|Caminata suave en terreno plano, al ritmo ya tolerado\.|Repasar técnica con el entrenador:|Técnica básica de torso:|Pendiente de validar por la lesión o molestia de rodilla\.|Pendiente de validar la actividad por las condiciones informadas en la ficha\.|Pendiente de confirmar restricciones y una actividad que la persona ya tolere\.)/;
-const coachStrengthGuide='https://www.nhs.uk/live-well/exercise/strength-exercises/';
+const coachStrengthGuide='https://www.nhs.uk/live-well/exercise/strength-and-flex-exercise-plan-how-to-videos/';
 const coachVideoGuide='https://www.mayoclinic.org/healthy-lifestyle/fitness/in-depth/strength-training/art-20046031';
 const coachExerciseBank=[
   {tag:'pecho',label:'Pecho',home:['Empuje de pared','Empuje inclinado en una superficie estable'],gym:['Press de pecho en máquina'],link:coachStrengthGuide,
@@ -1521,7 +1536,7 @@ Guía: ${group.link}`;
   const moves=gym?group.gym:group.home;
   const sets=light?'1 serie de 5 a 8 repeticiones con carga ligera o sin carga':'1 a 2 series de 8 repeticiones con carga ligera';
   return `${group.label}
-${moves.map(name=>`• ${name} · ${sets}. Descansa antes de repetir si lo necesitas.`).join('\n')}
+${moves.map(name=>`• ${name} · ${sets} · descanso 60 s.`).join('\n')}
 Guía: ${gym&&group.gymLink?group.gymLink:group.link}`;
 }
 function coachExerciseDraft(answers,trial,energy) {
@@ -1536,12 +1551,21 @@ function coachExerciseDraft(answers,trial,energy) {
   const context=[answers.pain,answers.diagnosis,answers.discomfort,answers.medication,trial.healthContext,trial.limit]
     .filter(value=>value&&!/^ningun[oa]( dificultad)?$/i.test(value.trim()));
   const knee=context.some(value=>/rodill|menisc|rotul/i.test(seriesExerciseKey(value)));
-  const held=!!context.length;
+  const kneeOnly=knee&&context.every(value=>/rodill|menisc|rotul/i.test(seriesExerciseKey(value))
+    &&!/corazon|pecho|presion|diabet|hombro|espalda|mareo|cirugia|operaci|inestabil/i.test(seriesExerciseKey(value)));
+  const held=!!context.length&&!kneeOnly;
   const knownAdult=energy?.age>=20||Number(trial.age)>=20;
   const experienced=['Intermedia','Avanzada'].includes(answers.experience);
   const light=!experienced||energy?.age>=65;
   const gym=answers.place==='Gimnasio'||trial.activity==='En un gimnasio';
   const groups=coachPreferredGroups(answers,trial);
+  const seated=[
+    {tag:'pecho',title:'Pecho con apoyo',name:'Activación suave de pecho sentado, sin carga'},
+    {tag:'espalda',title:'Espalda con apoyo',name:'Retracción suave de omóplatos sentado'},
+    {tag:'hombros',title:'Hombros con apoyo',name:'Elevación de brazos sentado y sin peso, en el rango tolerado'},
+    {tag:'brazos',title:'Brazos con apoyo',name:'Flexión suave de codos sentado y sin peso'}
+  ];
+  const preferredSeated=seated.filter(item=>groups.some(group=>group.tag===item.tag));
   const sessions={};
   let previousGroups=[];
   for(const [index,day] of days.entries()) {
@@ -1549,6 +1573,17 @@ function coachExerciseDraft(answers,trial,energy) {
     if(held||!knownAdult) {
       sessions[key]=knee?'Pendiente de validar por la lesión o molestia de rodilla. Revisa la actividad autorizada antes de asignar ejercicios.':
         'Pendiente de confirmar restricciones y una actividad que la persona ya tolere.';
+      continue;
+    }
+    if(kneeOnly) {
+      const options=index<preferredSeated.length?preferredSeated:seated;
+      const preferred=options[index%options.length];
+      const prior=days[index-1]&&sessions['session'+routineWeekdays.indexOf(days[index-1])];
+      const motion=prior?.startsWith(preferred.title)?seated[(seated.indexOf(preferred)+1)%seated.length]:preferred;
+      sessions[key]=`${motion.title}
+• ${motion.name} · 1 serie de 5 repeticiones · descanso 60 s.
+Video: https://www.youtube.com/watch?v=r0jxM7oo0Xg
+Revisar con el coach y realizar solo si tolera la posición sentada. Los ejercicios de pierna requieren revisión.`;
       continue;
     }
     const candidates=groups.length<=days.length?[groups[index%groups.length]]:
@@ -1711,9 +1746,71 @@ function reviewedCoachPlan(draft,oldPlan,data) {
   const reason=String(data.get('reason')||'').trim().slice(0,280);
   if(oldPlan&&(!change||!reason)) return {error:'Para actualizar el plan publicado, escribe qué cambió y por qué.'};
   const {questions,preferences,availability,dayProposal,energy,generatedSessions,publishedStart,pendingChanges,...clientPlan}=draft;
-  const sessions=draft.attachRoutine?routineGroups().map(({title,exercises})=>({title,exercises:exercises.map(({routine})=>routine)})):[];
+  const assignedDays=String(draft.availability||'').split(',').map(day=>day.trim()).filter(Boolean);
+  const sessions=draft.attachRoutine?routineGroups().filter(({day})=>!assignedDays.length||assignedDays.includes(routineWeekdays[day]))
+    .map(({title,exercises})=>({title,exercises:exercises.map(({routine})=>routine)})):[];
   return {plan:{...clientPlan,end,sessions,
     revisions:[...(oldPlan?.revisions||[]),{date:dateKey(),change:change||'Publicación inicial',reason:reason||'Inicio del período'}]}};
+}
+function exercisesFromCoachPlan(plan) {
+  const entries=[];
+  for(const [day] of routineWeekdays.entries()) {
+    const session=String(plan['session'+day]||'').trim();
+    if(!session||/^Pendiente de (validar|confirmar)/i.test(session)) continue;
+    for(const block of session.split(/\n\s*\n/)) {
+      const lines=block.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+      const url=block.match(/https:\/\/[^\s<>]+/)?.[0]||'';
+      const bullets=lines.filter(line=>/^[•*-]\s/.test(line));
+      const workouts=bullets.length?bullets:lines.filter(line=>!/^gu[ií]a:|^video:|^https:\/\//i.test(line));
+      for(const line of workouts) {
+        const clean=line.replace(/^[•*-]\s+/,'');
+        const [name]=clean.split(' · ');
+        const dose=clean.match(/(\d+)(?:\s+a\s+\d+)?\s+series?\s+de\s+(\d+)/i);
+        const rest=clean.match(/descanso\s+(\d+)\s*s\b/i);
+        const duration=clean.match(/(\d+)\s*min/i);
+        if(!name?.trim()||/^https?:/i.test(name)) continue;
+        entries.push({day,name:name.trim().slice(0,140),url,kind:dose?'strength':'activity',
+          sets:dose?Number(dose[1]):null,reps:dose?Number(dose[2]):null,rest:dose?(Number(rest?.[1])||60):null,
+          warm:clean.includes(' · ')?clean.slice(clean.indexOf(' · ')+3,220):'',minutes:duration?Number(duration[1]):null});
+      }
+    }
+  }
+  for(const group of plan.sessions||[]) for(const row of group.exercises||[]) {
+    const [,name,sets,reps,rest,url,warm,day,kind,minutes]=row;
+    if(Number.isInteger(day)&&routineWeekdays[day]&&name) entries.push({day,name,sets,reps,rest,url,warm,kind,minutes});
+  }
+  const seen=new Set();
+  return entries.filter(entry=>{
+    const key=entry.day+'|'+seriesExerciseKey(entry.name);
+    if(seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+function assignPublishedCoachRoutines(plan,entries) {
+  let available=Math.max(9999,...Object.keys(entries).map(Number))+1;
+  const key=entry=>JSON.stringify([entry.day,seriesExerciseKey(entry.name),entry.sets,entry.reps,entry.rest,entry.url,entry.minutes,entry.warm]);
+  const indexed=new Map(Object.entries(entries).map(([index,entry])=>[key(entry),Number(index)]));
+  const routineIds=exercisesFromCoachPlan(plan).map(entry=>{
+    const signature=key(entry);
+    if(indexed.has(signature)) return indexed.get(signature);
+    const id=available++;
+    entries[id]=entry;
+    indexed.set(signature,id);
+    return id;
+  });
+  return {...plan,routineIds};
+}
+function ensurePublishedCoachRoutines() {
+  const record=state.coachPlan;
+  const plans=publishedCoachPlans(record);
+  if(!plans.some(plan=>!Array.isArray(plan.routineIds))) return;
+  const previous=state.coachRoutineEntries;
+  const entries={...previous};
+  const archive=Object.fromEntries(plans.map(plan=>[plan.start,Array.isArray(plan.routineIds)?plan:assignPublishedCoachRoutines(plan,entries)]));
+  state.coachRoutineEntries=entries;
+  state.coachPlan={...record,published:archive[record.published?.start],publishedPeriods:archive};
+  if(!save()) {state.coachRoutineEntries=previous;state.coachPlan=record;}
 }
 function coachPortionText(value) {
   return String(value||'').split(/\r?\n/).map(line=>{
@@ -1726,7 +1823,7 @@ function coachPlanDocument(plan) {
   const section=(title,value,links=false)=>{
     if(!value) return '';
     const content=links?String(value).split(/(https:\/\/[^\s<>]+)/g).map((part,index)=>
-      index%2?`<a href="${esc(part)}" target="_blank" rel="noopener noreferrer">${esc(part)}</a>`:esc(part)).join(''):esc(value);
+      index%2?`<a class="button-link exercise-video" href="${esc(part)}" target="_blank" rel="noopener noreferrer">▶ Ver video o guía</a>`:esc(part)).join(''):esc(value);
     return `<section class="report-day"><h3>${title}</h3><p class="assessment-text">${content}</p></section>`;
   };
   const orderedMeals=Object.keys(meals);
@@ -2933,6 +3030,7 @@ function help() {
   <section class="card"><h2>Dónde se guardan tus datos</h2><p>Se guardan en el navegador y dispositivo donde los ingresaste. Usa el mismo navegador y la misma dirección para continuar. El informe PDF puede compartirse como archivo.</p></section>`;
 }
 function render() {
+  if(account&&client) ensurePublishedCoachRoutines();
   if(activeDictation) {
     activeDictation.recognition.abort();
     activeDictation=undefined;
@@ -3129,10 +3227,12 @@ window.addEventListener('pagehide',stopCamera);
 window.addEventListener('storage',event=>{
   if(account?.role!=='client'||event.key!==storageKey||!event.newValue) return;
   try {
-    const next=JSON.parse(event.newValue).coachPlan;
+    const incoming=JSON.parse(event.newValue);
+    const next=incoming.coachPlan;
     if(JSON.stringify(state.coachPlan?.published)===JSON.stringify(next?.published)) return;
     state.coachPlan=next;
-    if(page==='Programa'&&!dialog.open) render();
+    state.coachRoutineEntries=incoming.coachRoutineEntries;
+    if(['Programa','Rutina'].includes(page)&&!dialog.open) render();
   } catch {}
 });
 function openDialog(html) {
@@ -3734,14 +3834,18 @@ document.addEventListener('submit',event=>{
       if(publish&&publishedCoachPlans(previous).some(plan=>plan!==old&&plan.start<=result.plan.end&&draft.start<=plan.end)) {
         return notify('Ya hay otro plan publicado para esas fechas.');
       }
+      const previousEntries=state.coachRoutineEntries;
       if(result?.plan) {
         if(old&&old.start!==draft.start) delete archive[old.start];
+        const entries={...previousEntries};
+        result.plan=assignPublishedCoachRoutines(result.plan,entries);
+        state.coachRoutineEntries=entries;
         archive[draft.start]=result.plan;
         draft.publishedStart=draft.start;
       }
       draft.pendingChanges=!publish;
       state.coachPlan={...previous,draft,published:result?.plan||previous.published,publishedPeriods:archive};
-      if(!save()) {state.coachPlan=previous;return;}
+      if(!save()) {state.coachPlan=previous;state.coachRoutineEntries=previousEntries;return;}
       render();
       document.getElementById('coach-plan')?.scrollIntoView();
       notify(publish?'Plan publicado en Mi programa del cliente.':'Borrador del coach guardado.');
