@@ -119,7 +119,11 @@ button:hover,.button-link:hover{box-shadow:0 2px 8px #1f3f2719}
   .report-controls{display:none!important}.report-day h3,.report-day h4{break-after:avoid}
 }
 </style>
-<style>.assessment-text{white-space:pre-wrap}</style>
+<style>
+.assessment-text{white-space:pre-wrap}
+.private-coach-reading{user-select:none;-webkit-user-select:none}
+@media print{body:has(dialog[open] .private-coach-reading)>*{display:none!important}}
+</style>
 <style>.client-row{--fold-bg:#e9f3ea;--fold-ink:#244f40}.tracking-exercises{--fold-bg:#efe9f7;--fold-ink:#58437e}</style>
 <style>
 .mobile-nav{display:none}
@@ -1634,17 +1638,18 @@ function coachPlanPanel() {
     ['Medicamentos',answers.medication],['Restricciones profesionales',answers.diagnosis],
     ['Ejercicios que afectan',answers.discomfort],['Salud reportada en el test',trial?.healthContext]
   ].filter(([,value])=>value&&value!=='Ninguno');
-  return `<section class="card ui-card stack" id="coach-plan"><h2>Plan del cliente · Primer mes</h2>
+  return `<section class="card ui-card stack" id="coach-plan"><h2>Plan del cliente</h2>
     <p>${esc(client.name)} · ${esc(enrollmentTypes[currentEnrollmentKey(client.enrollment?.type)]?.label||'Modalidad por asignar')}</p>
     <p class="muted">${record.published?'Hay una versión visible para el cliente. Los ajustes del borrador se comparten al publicar de nuevo.':draft?'El borrador se guardó para continuar la revisión. El cliente lo verá cuando lo publiques.':''}</p>
     ${gate?`<p class="empty" role="status">${esc(gate)}</p>`:''}
     <div class="row">${draft?action('Ver borrador','coach-plan-preview','','primary'):gate?'':action('Crear borrador automático','coach-plan-create','','primary')}
       ${draft&&!gate?action('Completar menús y rutina desde la ficha','coach-plan-complete'):''}
-      ${record.published?action('Ver versión publicada y PDF','coach-plan-view'):''}</div>
+      ${record.published?action('Ver versión publicada y PDF','coach-plan-view'):''}
+      ${record.published&&!gate&&!record.draft?.pendingChanges&&nextCoachPlanStart(record)?action('Preparar el siguiente mes','coach-plan-next'):''}</div>
     ${health.length?`<details><summary>Salud y restricciones informadas · Solo coach</summary><dl class="received-answers">${health.map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl></details>`:''}
     ${!draft?'':`<form id="coach-plan-form" class="stack">
       <label>Título<input name="title" required maxlength="140" value="${esc(draft.title)}"></label>
-      <div class="fields"><label>Inicio del primer mes<input name="start" type="date" required min="1900-01-01" value="${esc(draft.start)}"></label>
+      <div class="fields"><label>Inicio del período<input name="start" type="date" required min="1900-01-01" value="${esc(draft.start)}"></label>
       <label>Comidas habituales del plan<select name="meals">${[2,3,4,5].map(n=>`<option ${String(n)===draft.meals?'selected':''}>${n}</option>`).join('')}</select></label>
       <p>Día de medidas y fotos: domingo.</p></div>
       ${coachPlanField('Preferencias anotadas · Solo coach','preferences',draft.preferences)}
@@ -1705,10 +1710,10 @@ function reviewedCoachPlan(draft,oldPlan,data) {
   const change=String(data.get('change')||'').trim().slice(0,200);
   const reason=String(data.get('reason')||'').trim().slice(0,280);
   if(oldPlan&&(!change||!reason)) return {error:'Para actualizar el plan publicado, escribe qué cambió y por qué.'};
-  const {questions,preferences,availability,dayProposal,energy,generatedSessions,...clientPlan}=draft;
+  const {questions,preferences,availability,dayProposal,energy,generatedSessions,publishedStart,pendingChanges,...clientPlan}=draft;
   const sessions=draft.attachRoutine?routineGroups().map(({title,exercises})=>({title,exercises:exercises.map(({routine})=>routine)})):[];
   return {plan:{...clientPlan,end,sessions,
-    revisions:[...(oldPlan?.revisions||[]),{date:dateKey(),change:change||'Publicación inicial',reason:reason||'Inicio del primer mes'}]}};
+    revisions:[...(oldPlan?.revisions||[]),{date:dateKey(),change:change||'Publicación inicial',reason:reason||'Inicio del período'}]}};
 }
 function coachPortionText(value) {
   return String(value||'').split(/\r?\n/).map(line=>{
@@ -1727,7 +1732,7 @@ function coachPlanDocument(plan) {
   const orderedMeals=Object.keys(meals);
   return `<h2>Pulso Vital · ${esc(plan.title)}</h2>
     <p><strong>${esc(client?.name||state.profile.name)}</strong> · ${esc(programmeDateLabel(plan.start))} a ${esc(programmeDateLabel(plan.end))}</p>
-    <p>${esc(enrollmentTypes[currentEnrollmentKey(client?.enrollment?.type)]?.label||'Programa personal')} · Primer mes · ${esc(plan.meals)} comidas previstas en un día habitual.</p>
+    <p>${esc(enrollmentTypes[currentEnrollmentKey(client?.enrollment?.type)]?.label||'Programa personal')} · ${esc(plan.meals)} comidas previstas en un día habitual.</p>
     ${section('Alimentos que evitar o sustituir',plan.restrictions)}
     ${section('Bebidas',plan.drinks)}
     ${section('Porciones y combinaciones',plan.portions)}
@@ -1762,21 +1767,41 @@ function coachPlanDocument(plan) {
       <div class="coach-revisions" role="table" aria-label="Bitácora de cambios"><div role="row"><strong role="columnheader">Fecha</strong><strong role="columnheader">Qué cambió</strong><strong role="columnheader">Motivo</strong></div>
       ${plan.revisions.map(row=>`<div role="row" data-pdf-revision><p role="cell">${esc(row.date)}</p><p role="cell">${esc(row.change)}</p><p role="cell">${esc(row.reason)}</p></div>`).join('')}</div></section>`;
 }
+function publishedCoachPlans(record=state.coachPlan) {
+  const archive={...record?.publishedPeriods};
+  if(record?.published?.start) archive[record.published.start]=record.published;
+  return Object.values(archive).filter(plan=>plan?.start).sort((a,b)=>a.start.localeCompare(b.start));
+}
+function nextCoachPlanStart(record=state.coachPlan) {
+  const last=publishedCoachPlans(record).at(-1);
+  if(!last?.end) return '';
+  const next=shift(last.end,1),contractEnd=enrollmentEnd(client?.enrollment);
+  return contractEnd&&next<contractEnd?next:'';
+}
 function publishedCoachPlanCard() {
-  const plan=state.coachPlan?.published;
-  const isCustomer=account?.role==='client';
-  if(!plan&&!isCustomer) return '';
-  const link=new URL(clientLink(isCustomer?client?.id:null,'Programa')+'#plan-publicado',location.href);
+  const plans=publishedCoachPlans();
+  if(!plans.length&&account?.role!=='client') return '';
+  const groups=Array.from({length:Math.ceil(plans.length/3)},(_,index)=>plans.slice(index*3,index*3+3));
   return `<section class="card ui-card stack" id="plan-publicado"><h2>Plan publicado por mi coach</h2>
-    ${plan?`<p>${esc(plan.title)} · hasta ${esc(programmeDateLabel(plan.end))}</p>
-    <div class="row">${action('Ver plan del primer mes','coach-plan-view')}
-    ${action('Descargar PDF del plan','coach-plan-download','','primary')}
-    ${isCustomer?action('Copiar enlace de Mi programa','coach-plan-copy',link.href):''}</div>`:
+    ${groups.length?groups.map((periods,index)=>`<section class="empty">
+      <h3>Trimestre ${index+1}</h3>
+      ${periods.length>1?`<p><a href="#plan-publicado" data-action="coach-plan-quarter" data-arg="${index}">Ver planes del trimestre ${index+1}</a></p>`:''}
+      <ul>${periods.map((plan,i)=>`<li><a href="#plan-publicado" data-action="coach-plan-view" data-arg="${esc(plan.start)}">Ver plan del mes ${index*3+i+1}</a>
+        <small> · ${esc(programmeDateLabel(plan.start))} a ${esc(programmeDateLabel(plan.end))}</small></li>`).join('')}</ul></section>`).join(''):
       '<p>Todavía no hay un plan publicado disponible en este navegador.</p>'}</section>`;
 }
-function showCoachPlan(preview=false) {
+function showCoachReading(plans,heading='') {
+  if(account?.role!=='client'||!plans.length) return;
+  openDialog(`<div class="stack private-coach-reading">
+    <div class="row">${action('Cerrar','close')}</div>
+    ${heading?`<h2>${esc(heading)}</h2>`:''}
+    ${plans.map(plan=>`<article class="stack">${coachPlanDocument(plan)}</article>`).join('')}
+  </div>`);
+  dialog.scrollTop=0;
+}
+function showCoachPlan(preview=false,start='') {
   if(preview&&!canEditCoachPlan()) return;
-  const plan=preview?state.coachPlan?.draft:state.coachPlan?.published;
+  const plan=preview?state.coachPlan?.draft:start?publishedCoachPlans().find(item=>item.start===start):state.coachPlan?.published;
   if(!plan) return;
   if(preview) {
     openDialog(`<div class="stack"><h2>Borrador · Solo coach</h2>
@@ -1786,10 +1811,17 @@ function showCoachPlan(preview=false) {
     dialog.scrollTop=0;
     return;
   }
+  if(account?.role==='client') return showCoachReading([plan]);
+  if(!canEditCoachPlan()) return;
   openDialog(`<div id="client-report-print" class="stack"><div class="row report-controls">
     ${action('Descargar PDF','my-programme-download','','primary')}${action('Cerrar','close')}</div>
     <article id="my-programme-document" data-report="coach" data-period="${esc(plan.start)}_${esc(plan.end)}">${coachPlanDocument(plan)}</article></div>`);
   dialog.scrollTop=0;
+}
+for(const eventName of ['copy','cut','contextmenu','dragstart']) {
+  dialog.addEventListener(eventName,event=>{
+    if(event.target.closest('.private-coach-reading')) event.preventDefault();
+  });
 }
 
 function assessedPlanCard(edit=false) {
@@ -2557,7 +2589,7 @@ function showMyProgrammeReport(kind='',options={}) {
   const active=Object.hasOwn(programmeReportKinds,kind)?kind:'';
   if(!active) {
     openDialog(`<section class="stack"><h2>Informe de mi programa</h2>
-      ${state.coachPlan?.published?action('Plan del primer mes','coach-plan-view'):''}
+      ${state.coachPlan?.published?action('Plan publicado','coach-plan-view'):''}
       ${Object.entries(programmeReportKinds).map(([key,label])=>action(label,'my-programme-report',key)).join('')}
       ${action('Cerrar','close')}</section>`);
     dialog.scrollTop=0;
@@ -2593,7 +2625,7 @@ function showMyProgrammeReport(kind='',options={}) {
   dialog.scrollTop=0;
 }
 function downloadProgrammeReport(article=dialog.querySelector('#my-programme-document')) {
-  if(!article) return;
+  if(!article||(article.dataset.report==='coach'&&!canEditCoachPlan())) return;
   const ReportPDF=window.jspdf?.jsPDF;
   if(!ReportPDF||typeof programmeReportPdf!=='function') return notify('El generador de PDF no se cargó. Vuelve a abrir Pulso Vital con internet.');
   try {
@@ -3695,9 +3727,20 @@ document.addEventListener('submit',event=>{
       const gate=coachPlanEligibility();
       if(gate&&(publish||!previous.draft&&!previous.published)) return notify(gate);
       const draft=coachPlanPayload(data,previous.draft||previous.published||coachPlanSeed());
-      const result=publish?reviewedCoachPlan(draft,previous.published,data):null;
+      const archive=Object.fromEntries(publishedCoachPlans(previous).map(plan=>[plan.start,plan]));
+      const old=archive[draft.publishedStart||draft.start];
+      const result=publish?reviewedCoachPlan(draft,old,data):null;
       if(result?.error) return notify(result.error);
-      state.coachPlan={draft,published:result?.plan||previous.published};
+      if(publish&&publishedCoachPlans(previous).some(plan=>plan!==old&&plan.start<=result.plan.end&&draft.start<=plan.end)) {
+        return notify('Ya hay otro plan publicado para esas fechas.');
+      }
+      if(result?.plan) {
+        if(old&&old.start!==draft.start) delete archive[old.start];
+        archive[draft.start]=result.plan;
+        draft.publishedStart=draft.start;
+      }
+      draft.pendingChanges=!publish;
+      state.coachPlan={...previous,draft,published:result?.plan||previous.published,publishedPeriods:archive};
       if(!save()) {state.coachPlan=previous;return;}
       render();
       document.getElementById('coach-plan')?.scrollIntoView();
@@ -4106,15 +4149,27 @@ document.addEventListener('click',async event=>{
     }
     case 'open-client-plan':openClientPlan(arg);break;
     case 'coach-plan-preview':showCoachPlan(true);break;
-    case 'coach-plan-view':showCoachPlan();break;
-    case 'coach-plan-download': {
-      const plan=state.coachPlan?.published;
-      if(!plan) break;
-      const article=document.createElement('article');
-      article.dataset.report='coach';
-      article.dataset.period=plan.start+'_'+plan.end;
-      article.innerHTML=coachPlanDocument(plan);
-      downloadProgrammeReport(article);
+    case 'coach-plan-view':
+      event.preventDefault();
+      showCoachPlan(false,arg);
+      break;
+    case 'coach-plan-quarter': {
+      event.preventDefault();
+      const index=Number(arg);
+      if(!Number.isInteger(index)||index<0) break;
+      showCoachReading(publishedCoachPlans().slice(index*3,index*3+3),'Trimestre '+(index+1));
+      break;
+    }
+    case 'coach-plan-next': {
+      if(!canEditCoachPlan()||coachPlanEligibility()) break;
+      const previous=state.coachPlan;
+      const start=nextCoachPlanStart(previous);
+      if(!start||previous.draft?.pendingChanges) break;
+      const draft={...coachPlanSeed(),start,title:'Mes '+(publishedCoachPlans().length+1)+' · '+client.name,pendingChanges:true};
+      state.coachPlan={...previous,draft};
+      if(!save()) {state.coachPlan=previous;break;}
+      render();
+      showCoachPlan(true);
       break;
     }
     case 'coach-plan-copy-questions': {
@@ -4125,10 +4180,6 @@ document.addEventListener('click',async event=>{
       catch {notify('Selecciona el texto de las preguntas para copiarlo.');}
       break;
     }
-    case 'coach-plan-copy':
-      try {await navigator.clipboard.writeText(arg);notify('Enlace copiado.');}
-      catch {notify('No se pudo copiar el enlace.');}
-      break;
     case 'my-programme-report':showMyProgrammeReport(arg);break;
     case 'my-programme-download':downloadProgrammeReport();break;
     case 'report-print':if(account.role==='admin'&&dialog.querySelector('#client-report-print')) window.print();break;
