@@ -439,6 +439,7 @@ const requestedDate = params.get('fecha');
 let selected = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate || '') && !isNaN(parseDate(requestedDate)) ? requestedDate : dateKey();
 let comparison = '';
 let reportRange='week';
+let progressMetric=0;
 let reportComparison='';
 let videoTimer;
 let cameraSession;
@@ -1002,27 +1003,70 @@ function trendLineChart(dates,series,metric,{scale,labels,showValues=false}={}) 
     ${ticks.map(({index,label})=>`<text x="${x(index)}" y="146" text-anchor="middle" font-size="9">${esc(label)}</text>`).join('')}
   </svg>`;
 }
-function weightChart(dates,compare=[],metric=weightTrend) {
-  const series=[{points:dailyTrendPoints(dates,metric),color:trendColors[0]}];
-  if(compare.length) series.push({points:dailyTrendPoints(compare,metric),color:trendColors[3],dashed:true});
-  return trendLineChart(dates,series,metric,{showValues:series.reduce((sum,item)=>sum+item.points.length,0)<=7});
-}
 function trendReportSummary(dates,compare=[]) {
   const dateRange=keys=>`${keys[0]} a ${keys.at(-1)}`;
   return `<p>Período elegido: ${esc(dateRange(dates))}${compare.length?' · Semana de comparación: '+esc(dateRange(compare)):''}.</p>`;
 }
-function showProgressChartReport() {
+function lastPointPerWeek(points) {
+  const weekly=new Map();
+  for(const point of points) weekly.set(monday(point.key),point);
+  return [...weekly.values()];
+}
+function progressChartData() {
+  const metric=[weightTrend,...bodyMetrics][progressMetric]||weightTrend;
   const dates=reportDates();
   const compareStart=monday(reportComparison||shift(monday(selected),-7));
   const compare=reportRange==='compare'?datesBetween(compareStart,shift(compareStart,6)):[];
+  const weekly=metric.unit==='cm';
+  const read=list=>{
+    const points=dailyTrendPoints(list,metric);
+    return weekly?lastPointPerWeek(points):points;
+  };
+  const points=read(dates),reference=read(compare);
+  const series=[{points,color:trendColors[0]}];
+  if(compare.length) series.push({points:reference,color:trendColors[3],dashed:true});
+  const title=weekly?'Evolución de medidas · '+metric.label:'Evolución del peso';
+  const summary=items=>items.length
+    ?format(items.reduce((sum,point)=>sum+point.value,0)/items.length)+' '+metric.unit+' de promedio · '+items.length+(weekly?' control':' pesaje')+(items.length===1?'':'s')
+    :weekly?'Sin control en el período':'Sin pesajes';
+  let detail='';
+  if(weekly) {
+    const latest=points.at(-1);
+    if(latest) {
+      let previous=compare.length?reference.at(-1):points.length>1?points[0]:null;
+      if(!compare.length&&!previous) {
+        const before=Object.keys(state.days||{}).filter(key=>key<monday(latest.key)).sort();
+        previous=read(before).at(-1);
+      }
+      if(previous&&previous.key!==latest.key) {
+        const [first,last]=previous.key<latest.key?[previous,latest]:[latest,previous];
+        const delta=Math.round((last.value-first.value)*100)/100;
+        const change=delta<0?'Bajó '+programmeWeightFormat(-delta)+' cm':delta>0?'Subió '+programmeWeightFormat(delta)+' cm':'Sin cambio';
+        detail=`${change} · ${programmeWeightFormat(first.value)} a ${programmeWeightFormat(last.value)} cm · ${programmeDateLabel(first.key)} a ${programmeDateLabel(last.key)}.`;
+      } else detail='Último control: '+programmeWeightFormat(latest.value)+' cm · '+programmeDateLabel(latest.key)+'. Hace falta otro control para comparar.';
+    } else {
+      const earlier=Object.keys(state.days||{}).filter(key=>key<dates[0]).sort();
+      const saved=read(earlier).at(-1);
+      if(saved) detail='Último control anterior: '+programmeWeightFormat(saved.value)+' cm · '+programmeDateLabel(saved.key)+'.';
+    }
+  }
+  return {title,metric,weekly,dates,compare,compareStart,detail,summary:summary(points),referenceSummary:summary(reference),
+    chart:trendLineChart(dates,series,metric,{showValues:points.length+reference.length<=7})};
+}
+function showProgressChartReport() {
+  const graph=progressChartData();
+  const {dates,compare,title}=graph;
+  const slug=graph.metric.label.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/-$/,'');
   openDialog(`<div id="client-report-print" class="stack">
     <div class="row report-controls">${action('Descargar PDF','my-programme-download','','primary')}${action('Cerrar','close')}</div>
-    <article id="my-programme-document" data-report="trend" data-period="${esc(dates[0])}_${esc(dates.at(-1))}">
-      <h2>Pulso Vital · Evolución del peso</h2>
+    <article id="my-programme-document" data-report="trend" data-metric="${esc(slug)}" data-period="${esc(dates[0])}_${esc(dates.at(-1))}">
+      <h2>Pulso Vital · ${esc(title)}</h2>
       <p><strong>${esc(state.profile.name||client?.name||'Mi registro')}</strong></p>
       ${trendReportSummary(dates,compare)}
-      ${weightChart(dates,compare)}
-      ${compare.length?'<p>Línea verde continua: período elegido. Línea morada discontinua: semana de comparación.</p>':''}
+      ${graph.chart}
+      <p>Período elegido · ${esc(graph.summary)}</p>
+      ${compare.length?`<p>Línea verde continua: período elegido. Línea morada discontinua: otra semana · ${esc(graph.referenceSummary)}.</p>`:''}
+      ${graph.detail?`<p class="trend-summary">${esc(graph.detail)}</p>`:''}
     </article></div>`);
   dialog.scrollTop=0;
 }
@@ -1094,19 +1138,16 @@ function bodyMeasuresForm() {
     <button class="primary" ${canSave?'':'disabled'}>Guardar medidas</button></form></section>`;
 }
 function progress() {
-  const dates=reportDates();
-  const compareStart=monday(reportComparison||shift(monday(selected),-7));
-  const reference=reportRange==='compare'?datesBetween(compareStart,shift(compareStart,6)):[];
-  const summary=list=>{
-    const weights=list.map(key=>day(key).weight).filter(weight=>weight!=null);
-    return weights.length?format(weights.reduce((sum,weight)=>sum+weight,0)/weights.length)+' kg de promedio · '+weights.length+' pesaje(s)':'Sin pesajes';
-  };
+  const graph=progressChartData();
+  const {dates,compare:reference,compareStart}=graph;
   const goals=state.reportGoals||{};
-  return `${sectionBanner('tracking','Mi progreso','Consulta tus registros y compara tus controles semanales.','Balanza, cinta métrica y cuaderno')}${periodReport()}<section class="card ui-card"><div class="row between"><h2>Evolución del peso</h2>${action('Ver gráfico y descargar PDF','progress-chart-report')}</div>
-  <div class="fields"><label>Período<select id="report-range">${Object.entries(ranges).map(([key,label])=>`<option value="${key}" ${key===reportRange?'selected':''}>${label}</option>`).join('')}</select></label>${dateField}
+  return `${sectionBanner('tracking','Mi progreso','Consulta tus registros y compara tus controles semanales.','Balanza, cinta métrica y cuaderno')}${periodReport()}<section class="card ui-card"><div class="row between"><h2>${esc(graph.title)}</h2>${action('Ver gráfico y descargar PDF','progress-chart-report')}</div>
+  <div class="fields"><label>Qué quieres ver<select id="progress-metric">${[weightTrend,...bodyMetrics].map(({label},index)=>`<option value="${index}" ${index===progressMetric?'selected':''}>${esc(label)}</option>`).join('')}</select></label><label>Período<select id="report-range">${Object.entries(ranges).map(([key,label])=>`<option value="${key}" ${key===reportRange?'selected':''}>${label}</option>`).join('')}</select></label>${dateField}
   ${reference.length?`<label>Otra semana<input id="report-comparison" type="date" value="${esc(reportComparison||compareStart)}"></label>`:''}</div>
-  ${weightChart(dates,reference)}
-  <div class="row"><span class="pill chart-key">Período elegido · ${summary(dates)}</span>${reference.length?`<span class="pill chart-key reference">Otra semana · ${esc(pretty(compareStart))} · ${summary(reference)}</span>`:''}</div>
+  ${graph.weekly?'<p class="muted">Se muestra el último control guardado de cada semana. Elige 4 semanas o más para ver la evolución.</p>':''}
+  ${graph.chart}
+  <div class="row"><span class="pill chart-key">Período elegido · ${esc(graph.summary)}</span>${reference.length?`<span class="pill chart-key reference">Otra semana · ${esc(pretty(compareStart))} · ${esc(graph.referenceSummary)}</span>`:''}</div>
+  ${graph.detail?`<p class="trend-summary">${esc(graph.detail)}</p>`:''}
   </section>
   ${dayReview(selected)}
   <section class="card"><details><summary>Configurar metas de referencia</summary><form id="report-goals" class="stack"><div class="fields">
@@ -2180,7 +2221,7 @@ function downloadProgrammeReport() {
   if(!ReportPDF||typeof programmeReportPdf!=='function') return notify('El generador de PDF no se cargó. Vuelve a abrir Pulso Vital con internet.');
   try {
     const kinds={food:'comidas',weight:'peso',measures:'medidas',charts:'graficos',summary:'resumen',trend:'evolucion-peso',coach:'plan-primer-mes'};
-    const kind=kinds[article.dataset.report]||'informe';
+    const kind=article.dataset.report==='trend'&&article.dataset.metric?'evolucion-'+article.dataset.metric:kinds[article.dataset.report]||'informe';
     const document=programmeReportPdf(ReportPDF,article);
     document.save(`pulso-vital-${kind}-${article.dataset.period}.pdf`);
   } catch {
@@ -2907,6 +2948,13 @@ document.addEventListener('change',async event=>{
   if(el.id==='selected' && el.value) {selected=el.value;render();}
   if(el.id==='report-range') {reportRange=el.value;render();}
   if(el.id==='report-comparison') {reportComparison=el.value;render();}
+  if(el.id==='progress-metric') {
+    const next=Number(el.value);
+    if(!Number.isInteger(next)||next<0||next>bodyMetrics.length) return;
+    if(next>0&&progressMetric===0&&['day','week'].includes(reportRange)) reportRange='month';
+    progressMetric=next;
+    render();
+  }
   if(el.matches('[data-meal-schedule] select[name="repeat"]')) {
     const weekdays=el.form.querySelector('.meal-weekdays');
     const date=el.form.elements.date;
