@@ -1567,7 +1567,7 @@ function coachPlanPanel() {
     <p class="muted">${record.published?'Hay una versión visible para el cliente. Los ajustes del borrador se comparten al publicar de nuevo.':draft?'El borrador se guardó para continuar la revisión. El cliente lo verá cuando lo publiques.':''}</p>
     <div class="row">${draft?action('Ver borrador','coach-plan-preview','','primary'):action('Crear borrador automático','coach-plan-create','','primary')}
       ${draft?action('Completar menús y rutina desde la ficha','coach-plan-complete'):''}
-      ${record.published?action('Ver versión publicada y PDF','coach-plan-view'):''}</div>
+      ${record.published?action('Ver versión publicada y PDF','coach-plan-view')+action('Descargar plan para el cliente','coach-plan-export'):''}</div>
     ${health.length?`<details><summary>Salud y restricciones informadas · Solo coach</summary><dl class="received-answers">${health.map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl></details>`:''}
     ${!draft?'':`<form id="coach-plan-form" class="stack">
       <label>Título<input name="title" required maxlength="140" value="${esc(draft.title)}"></label>
@@ -1681,13 +1681,68 @@ function coachPlanDocument(plan) {
       <div class="coach-revisions" role="table" aria-label="Bitácora de cambios"><div role="row"><strong role="columnheader">Fecha</strong><strong role="columnheader">Qué cambió</strong><strong role="columnheader">Motivo</strong></div>
       ${plan.revisions.map(row=>`<div role="row" data-pdf-revision><p role="cell">${esc(row.date)}</p><p role="cell">${esc(row.change)}</p><p role="cell">${esc(row.reason)}</p></div>`).join('')}</div></section>`;
 }
+const coachPlanFileFormat='pulso-vital-plan-1';
+function exportCoachPlanFile() {
+  if(!canEditCoachPlan()||!state.coachPlan?.published) return;
+  const data={format:coachPlanFileFormat,recipient:client.name,plan:state.coachPlan.published};
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+  const link=document.createElement('a');
+  link.href=url;
+  link.download=`pulso-vital-plan-${data.plan.start}.json`;
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function importCoachPlanFile(data) {
+  const source=data?.plan;
+  const dateValid=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)
+    &&value>='1900-01-01'&&dateKey(parseDate(value))===value;
+  if(data?.format!==coachPlanFileFormat||!source||!dateValid(source.start)||!dateValid(source.end)||source.start>source.end) return null;
+  const text=(value,limit=2200)=>typeof value==='string'?value.trim().slice(0,limit):'';
+  const keys=['title','start','end','meals','restrictions','drinks','portions','place','equipment','videos','sessionNotes','notes','review','followup','energyTarget',
+    ...coachPlanOptions.flatMap(letter=>Object.keys(meals).map((_,i)=>'menu'+letter+i)),
+    ...routineWeekdays.map((_,i)=>'session'+i)];
+  const plan=Object.fromEntries(keys.map(key=>[key,text(source[key])]));
+  if(!plan.title||!['2','3','4','5'].includes(plan.meals)) return null;
+  const clipped=value=>Array.isArray(value)?value.slice(0,45):[];
+  plan.sessions=clipped(source.sessions).map(section=>({
+    title:text(section?.title,120),
+    exercises:clipped(section?.exercises).filter(Array.isArray).map(row=>[
+      '',text(row[1],140),Number(row[2])||0,Number(row[3])||0,Number(row[4])||0,
+      text(row[5],600),text(row[6],180),0,row[8]==='activity'?'activity':'strength',Number(row[9])||0
+    ])
+  }));
+  plan.revisions=clipped(source.revisions).filter(row=>dateValid(row?.date)).map(row=>({
+    date:row.date,change:text(row.change,200),reason:text(row.reason,280)
+  }));
+  return {recipient:text(data.recipient,140),plan};
+}
+let pendingCoachImport;
+async function reviewCoachPlanFile(file) {
+  if(account?.role!=='client'||!file) return;
+  const receiver=account.clientId;
+  try {
+    if(file.size>300000) throw new Error('Archivo demasiado grande');
+    const imported=importCoachPlanFile(JSON.parse(await file.text()));
+    if(account?.role!=='client'||account.clientId!==receiver) return;
+    if(!imported) throw new Error('Formato incorrecto');
+    pendingCoachImport={...imported,receiver};
+    openDialog(`<section class="stack"><h2>Importar plan del coach</h2>
+      <p><strong>${esc(imported.plan.title)}</strong> · ${esc(programmeDateLabel(imported.plan.start))} a ${esc(programmeDateLabel(imported.plan.end))}</p>
+      <p>Plan destinado a: ${esc(imported.recipient||'Sin nombre')}. Ficha abierta: ${esc(client?.name||state.profile.name||'Tu cuenta')}.</p>
+      ${state.coachPlan?.published?'<p>Esta versión reemplazará la copia del plan que tienes en este dispositivo.</p>':''}
+      <div class="row">${action('Cancelar','close')}${action('Guardar plan en mi cuenta','coach-plan-import-confirm','','primary')}</div></section>`);
+  } catch {notify('El archivo no es un plan válido de Pulso Vital. Pide al coach el archivo original.');}
+}
 function publishedCoachPlanCard() {
   const plan=state.coachPlan?.published;
-  if(!plan) return '';
-  const link=new URL(clientLink(account?.role==='client'?client?.id:null,'Programa')+'#plan-publicado',location.href);
-  return `<section class="card ui-card stack" id="plan-publicado"><h2>Plan publicado por mi coach</h2><p>${esc(plan.title)} · hasta ${esc(programmeDateLabel(plan.end))}</p>
+  const isCustomer=account?.role==='client';
+  if(!plan&&!isCustomer) return '';
+  const link=new URL(clientLink(isCustomer?client?.id:null,'Programa')+'#plan-publicado',location.href);
+  return `<section class="card ui-card stack" id="plan-publicado"><h2>Plan publicado por mi coach</h2>
+    ${plan?`<p>${esc(plan.title)} · hasta ${esc(programmeDateLabel(plan.end))}</p>
     <div class="row">${action('Ver plan del primer mes y descargar PDF','coach-plan-view','','primary')}
-    ${account?.role==='client'?action('Copiar enlace de Mi programa','coach-plan-copy',link.href):''}</div></section>`;
+    ${isCustomer?action('Copiar enlace de Mi programa','coach-plan-copy',link.href):''}</div>`:'<p>Todavía no hay una versión disponible en este dispositivo.</p>'}
+    ${isCustomer?`<label>${plan?'Importar una versión nueva':'Importar archivo del coach'}<input id="coach-plan-import" type="file" accept=".json,application/json"></label>`:''}</section>`;
 }
 function showCoachPlan(preview=false) {
   if(preview&&!canEditCoachPlan()) return;
@@ -1702,7 +1757,7 @@ function showCoachPlan(preview=false) {
     return;
   }
   openDialog(`<div id="client-report-print" class="stack"><div class="row report-controls">
-    ${action('Descargar PDF','my-programme-download','','primary')}${action('Cerrar','close')}</div>
+    ${action('Descargar PDF','my-programme-download','','primary')}${canEditCoachPlan()?action('Descargar plan para el cliente','coach-plan-export'):''}${action('Cerrar','close')}</div>
     <article id="my-programme-document" data-report="coach" data-period="${esc(plan.start)}_${esc(plan.end)}">${coachPlanDocument(plan)}</article></div>`);
   dialog.scrollTop=0;
 }
@@ -3255,6 +3310,12 @@ document.addEventListener('input',event=>{
 });
 document.addEventListener('change',async event=>{
   const el=event.target;
+  if(el.id==='coach-plan-import') {
+    const file=el.files?.[0];
+    el.value='';
+    await reviewCoachPlanFile(file);
+    return;
+  }
   if(el.matches('#intake-step select[name="seafood"]')) {
     const types=el.form.querySelector('[data-seafood-types]');
     types.hidden=types.disabled=el.value!=='Sí';
@@ -3951,6 +4012,18 @@ document.addEventListener('click',async event=>{
     case 'open-client-plan':openClientPlan(arg);break;
     case 'coach-plan-preview':showCoachPlan(true);break;
     case 'coach-plan-view':showCoachPlan();break;
+    case 'coach-plan-export':exportCoachPlanFile();break;
+    case 'coach-plan-import-confirm': {
+      if(account.role!=='client'||!pendingCoachImport||pendingCoachImport.receiver!==account.clientId) break;
+      const previous=state.coachPlan;
+      state.coachPlan={...previous,published:pendingCoachImport.plan};
+      if(!save()) {state.coachPlan=previous;break;}
+      pendingCoachImport=undefined;
+      showCoachPlan();
+      render();
+      notify('Plan importado en Mi programa.');
+      break;
+    }
     case 'coach-plan-copy-questions': {
       if(!canEditCoachPlan()) break;
       const questions=button.closest('form')?.elements.questions?.value.trim();
