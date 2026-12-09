@@ -1,0 +1,299 @@
+let trainingDayFilter=null;
+let photoBefore='',photoAfter='',photoPose='all';
+let voiceCapture;
+const journalQuestions=[
+ ['sleep','¿Cuántas horas dormiste anoche?',['Menos de 5','5 a menos de 7','7 a 9','Más de 9']],
+ ['quality','¿Cómo dormiste anoche?',['Muy mal','Regular','Bien','Muy bien']],
+ ['hunger','¿Cuánta hambre tuviste hoy?',['Ninguna','Poca','Moderada','Mucha']],
+ ['fullness','¿Qué tan lleno quedaste después de comer?',['Poco','Cómodamente','Bastante','Demasiado']],
+ ['stress','¿Cuánto estrés tuviste hoy?',['Ninguno','Bajo','Moderado','Alto']],
+ ['energy','¿Cuánta energía tuviste hoy?',['Muy poca','Baja','Buena','Alta']],
+ ['outside','¿Te saliste del plan hoy?',['No','Sí']]
+];
+const stamp=()=>new Date().toISOString();
+const stampLabel=value=>value?new Date(value).toLocaleString('es-EC',{dateStyle:'medium',timeStyle:'short'}):'Hora sin registrar';
+function dailyJournal(edit=false) {
+ const entry=day().journal;
+ if(entry&&!edit) return openDialog(`<section class="stack"><h2>Cuestionario diario</h2><p>${esc(stampLabel(entry.at))}</p><dl>${journalQuestions.map(([key,label])=>`<dt>${label}</dt><dd>${esc(entry[key])}</dd>`).join('')}${entry.detail?`<dt>Qué comiste</dt><dd>${esc(entry.detail)}</dd>`:''}</dl><div class="row">${action('Editar','journal-edit')}${action('Cerrar','close')}</div></section>`);
+ openDialog(`<form id="daily-journal" class="stack" data-date="${selected}"><h2>Cuestionario diario</h2><p>${esc(pretty(selected))}</p>
+ ${journalQuestions.map(([key,label,options])=>`<label>${label}<select required name="${key}"><option value="">Selecciona</option>${options.map(option=>`<option ${entry?.[key]===option?'selected':''}>${option}</option>`).join('')}</select></label>`).join('')}
+ <label data-journal-extra ${entry?.outside==='Sí'?'':'hidden'}>¿Qué comiste?<textarea name="detail" rows="2" maxlength="1000" ${entry?.outside==='Sí'?'required':''}>${esc(entry?.detail)}</textarea></label>
+ <div class="row">${action('Cancelar','close')}<button class="primary">Enviar cuestionario</button></div></form>`);
+}
+function mealPhotoKey(date,name){return date+':meal:'+name;}
+async function showDailyEvidence(kind) {
+ const date=selected, record=day(date), scope=storageKey;
+ const meal=kind==='weight'?null:record.entries?.[kind];
+ openDialog(`<section class="stack"><h2>${kind==='weight'?'Peso en ayunas':esc(kind)}</h2>
+ <p>${kind==='weight'?`${format(record.weight)} kg · ${esc(stampLabel(record.weightAt))}`:
+   `${esc(meal?.status||'Foto de comida')} · ${esc(stampLabel(record.mealPhotos?.[kind]||meal?.at))}`}</p>
+ ${meal?.items?.length?`<p>${esc(describe(meal.items))}</p>`:''}<div data-daily-evidence></div>
+ <div class="row">${action('Cerrar','close')}${action('Repetir foto','daily-retake',kind)}${kind==='weight'?action('Editar peso','weight-manual'):''}</div></section>`);
+ const slot=dialog.querySelector('[data-daily-evidence]');
+ try {
+   const blob=await photoTransaction('readonly',store=>store.get(kind==='weight'?date+':weight':mealPhotoKey(date,kind)));
+   if(blob&&slot?.isConnected&&storageKey===scope) appendLocalMedia(slot,blob,'img','Foto del registro');
+ } catch {if(slot?.isConnected) slot.textContent='No se pudo leer la foto guardada.';}
+}
+function appendLocalMedia(slot,blob,tag,label='') {
+ const media=document.createElement(tag),url=URL.createObjectURL(blob);
+ media.src=url;
+ if(tag==='img'){media.alt=label;media.className='thumb';media.onload=media.onerror=()=>URL.revokeObjectURL(url);}
+ else {media.controls=true;media.preload='metadata';media.addEventListener('loadeddata',()=>URL.revokeObjectURL(url),{once:true});}
+ slot.append(media);
+}
+async function saveMealCamera() {
+ const session=cameraSession;
+ if(!session?.kind.startsWith('meal:')||!session.blob||session.saving) return;
+ session.saving=true;
+ const name=session.kind.slice(5);
+ try {
+   await photoTransaction('readwrite',store=>store.put(session.blob,mealPhotoKey(session.date,name)));
+   if(cameraSession!==session) return;
+   const record=editDay(session.date),previous=record.mealPhotos;
+   record.mealPhotos={...previous,[name]:stamp()};
+   if(!save()){record.mealPhotos=previous;throw Error('storage');}
+   stopCamera();dialog.close();render();notify('Foto de '+name.toLowerCase()+' guardada.');
+ } catch {session.saving=false;cameraStatus('No se pudo guardar la foto. Vuelve a intentar.',true);}
+}
+function startTrainingDay(raw='') {
+ selected=dateKey();
+ if(raw.includes('|')) {
+   const [date,group]=raw.split('|');
+   if(validBodyMeasureDate(date)||/^\d{4}-\d{2}-\d{2}$/.test(date)) selected=date;
+   trainingDayFilter=Number(group);
+ } else {
+   const weekday=(parseDate(selected).getDay()+6)%7;
+   trainingDayFilter=routineGroups().some(group=>group.day===weekday)?weekday:null;
+ }
+ page='Rutina';render();window.scrollTo(0,0);
+}
+function quantityStep(key,label,value) {
+ return `<div class="stack"><label>${label}</label><div class="measure-controls">
+ ${action('−','series-step',key+'|-1')}<input aria-label="${label}" name="${key}" type="number" min="${key==='reps'?1:0}" max="${key==='reps'?999:9999}" step="${key==='reps'?'1':'any'}" value="${esc(value)}">${action('+','series-step',key+'|1')}</div></div>`;
+}
+function coachChatKey(id=client?.id){return 'pulso-chat-v1:'+id;}
+function chatMessages(id=client?.id){try{return JSON.parse(localStorage.getItem(coachChatKey(id)))||[];}catch{return [];}}
+function chatPage() {
+ if(!client) return '<section class="card"><h2>Chat</h2><p>Abre el chat desde la ficha de un cliente.</p>'+action('Ir a Clientes','page','Clientes')+'</section>';
+ return `<section class="card stack"><h2>Chat con ${account.role==='admin'?esc(client.name):'mi coach'}</h2>
+ <p class="muted">Conversación de este navegador. La mensajería entre dispositivos requiere conexión a un servidor.</p>
+ <div id="chat-messages" class="stack">${chatMessages().map(item=>`<article class="empty"><small>${item.role==='admin'?'Coach':'Cliente'} · ${esc(stampLabel(item.at))}</small>
+ ${item.text?`<p class="assessment-text">${esc(item.text)}</p>`:`<div data-chat-audio="${esc(item.id)}"></div>`}</article>`).join('')||'<p>Sin mensajes todavía.</p>'}</div>
+ <form id="chat-text" class="stack"><label>Mensaje<textarea name="message" rows="2" required maxlength="2400"></textarea></label>
+ <div class="row"><button class="primary">Enviar texto</button>${action('Grabar audio','chat-record')}</div></form></section>`;
+}
+function saveChatMessage(item,id=client?.id) {
+ if(!id||client?.id!==id) return false;
+ try {localStorage.setItem(coachChatKey(id),JSON.stringify([...chatMessages(id),{...item,role:account.role,at:stamp()}]));return true;}
+ catch {notify('No se pudo guardar el mensaje.');return false;}
+}
+async function loadChatAudio(version) {
+ for(const slot of main.querySelectorAll('[data-chat-audio]')) {
+   const blob=await photoTransaction('readonly',store=>store.get('chat:'+slot.dataset.chatAudio));
+   if(version!==renderVersion) return;
+   if(blob) appendLocalMedia(slot,blob,'audio');
+ }
+}
+async function beginChatAudio() {
+ cancelVoiceCapture();
+ if(!client||!window.MediaRecorder) return notify('Este navegador no permite grabar audio.');
+ const id=client.id,who=account;
+ openDialog(`<section class="stack"><h2>Nota de voz</h2><p data-voice-status>Permite el micrófono para grabar.</p>${action('Cancelar','close')}</section>`);
+ const session={id,who};voiceCapture=session;
+ try {
+   const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+   if(voiceCapture!==session||account!==who||!dialog.open){stream.getTracks().forEach(track=>track.stop());return;}
+   session.stream=stream;
+   const recorder=new MediaRecorder(stream),chunks=[];session.recorder=recorder;
+   recorder.ondataavailable=event=>{if(event.data.size) chunks.push(event.data);};
+   recorder.onstop=()=>{
+     stream.getTracks().forEach(track=>track.stop());clearTimeout(session.timer);
+     if(voiceCapture!==session||!dialog.open)return;
+     session.blob=new Blob(chunks,{type:recorder.mimeType});
+     session.preview=URL.createObjectURL(session.blob);
+     openDialog(`<section class="stack"><h2>Revisar audio</h2><audio controls src="${session.preview}"></audio><div class="row">${action('Enviar audio','chat-audio-save','','primary')}${action('Repetir','chat-record')}${action('Cancelar','close')}</div></section>`);
+   };
+   recorder.start();session.timer=setTimeout(()=>{if(recorder.state==='recording')recorder.stop();},120000);
+   openDialog(`<section class="stack"><h2>Grabando audio</h2>${action('Detener y revisar','chat-record-stop','','primary')}${action('Cancelar','close')}</section>`);
+ } catch {cancelVoiceCapture();notify('No se pudo abrir el micrófono.');}
+}
+function cancelVoiceCapture() {
+ const session=voiceCapture;voiceCapture=undefined;
+ if(!session)return;
+ clearTimeout(session.timer);
+ if(session.recorder?.state==='recording')session.recorder.stop();
+ session.stream?.getTracks().forEach(track=>track.stop());
+ if(session.preview) URL.revokeObjectURL(session.preview);
+}
+async function saveChatAudio() {
+ const session=voiceCapture;
+ if(!session?.blob?.size||session.saving||session.id!==client?.id)return;
+ session.saving=true;
+ try {
+   const id=crypto.randomUUID();
+   await photoTransaction('readwrite',store=>store.put(session.blob,'chat:'+id));
+   if(voiceCapture!==session||account!==session.who)return;
+   if(saveChatMessage({id},session.id)){cancelVoiceCapture();dialog.close();render();}
+   else session.saving=false;
+ } catch {session.saving=false;notify('No se pudo guardar el audio.');}
+}
+function beginSeriesVideo() {
+ const session=cameraSession;
+ if(!session?.stream||session.recorder?.state==='recording'||!window.MediaRecorder) return cameraStatus('Este navegador no puede iniciar la grabación.',true);
+ try {
+   const recorder=new MediaRecorder(session.stream,{videoBitsPerSecond:700000}),chunks=[];
+   session.recorder=recorder;
+   recorder.ondataavailable=event=>{if(event.data.size)chunks.push(event.data);};
+   recorder.onstop=()=>{
+     clearTimeout(session.timer);
+     session.stream.getTracks().forEach(track=>track.stop());
+     if(cameraSession!==session||!dialog.open)return;
+     session.blob=new Blob(chunks,{type:recorder.mimeType});
+     if(!session.blob.size)return cameraStatus('No se grabó el video. Repite la grabación.',true);
+     session.preview=URL.createObjectURL(session.blob);
+     openDialog(`<section class="stack">${cameraToolbar(esc(session.title))}<video playsinline controls src="${session.preview}"></video>
+       <p data-camera-status role="status"></p><div class="row">${action('Guardar video','series-video-save','','primary')}${action('Repetir grabación','camera-retake')}</div></section>`);
+   };
+   recorder.onerror=()=>cameraStatus('No se pudo grabar. Vuelve a intentar.',true);
+   recorder.start();session.timer=setTimeout(()=>{if(recorder.state==='recording')recorder.stop();},120000);
+   const shutter=dialog.querySelector('.camera-shutter');shutter.dataset.action='series-video-stop';shutter.setAttribute('aria-label','Detener');
+   dialog.querySelector('.camera-shutter-label').textContent='Detener y revisar';
+   cameraStatus('Grabando · máximo 2 minutos');
+ } catch {cameraStatus('No se pudo iniciar el video.',true);}
+}
+async function saveSeriesVideo() {
+ const session=cameraSession;
+ if(!session?.blob?.size||!session.kind.startsWith('series:')||session.saving)return;
+ session.saving=true;
+ const index=session.kind.slice(7);
+ const id=crypto.randomUUID();
+ try {
+   await photoTransaction('readwrite',store=>store.put(session.blob,'exercise-video:'+id));
+   if(cameraSession!==session)return;
+   const record=editDay(session.date), previous=record.trainingVideos;
+   record.trainingVideos={...previous,[index]:[...(previous?.[index]||[]),{id,at:stamp()}]};
+   if(!save()){record.trainingVideos=previous;throw Error('storage');}
+   stopCamera();dialog.close();render();notify('Video de la serie guardado.');
+ } catch {session.saving=false;cameraStatus('No se pudo guardar la grabación. Vuelve a intentar.',true);}
+}
+async function showSeriesVideos(index) {
+ const date=trainingDate(Number(index)),logs=day(date).trainingVideos?.[index]||[];
+ openDialog(`<section class="stack"><h2>Videos · ${esc(routineAt(index)?.[1])}</h2><div data-series-media class="stack"></div>${action('Cerrar','close')}</section>`);
+ const slot=dialog.querySelector('[data-series-media]');
+ try {for(const entry of logs){
+   const blob=await photoTransaction('readonly',store=>store.get('exercise-video:'+entry.id));
+   if(!slot?.isConnected)return;
+   if(blob){const label=document.createElement('small');label.textContent=stampLabel(entry.at);slot.append(label);appendLocalMedia(slot,blob,'video');}
+ }}catch{notify('No se pudo leer la grabación.');}
+}
+function progressPhotos() {
+ return `<section class="card stack"><h2>Fotos de progreso</h2><p>Compara dos controles en la misma posición.</p><div class="fields">
+ <label>Antes<input id="before-photo" type="date" value="${esc(photoBefore)}"></label>
+ <label>Después<input id="after-photo" type="date" value="${esc(photoAfter)}"></label>
+ <label>Posición<select id="compare-pose"><option value="all">Todas</option>${poses.map((name,i)=>`<option value="${i}" ${photoPose===String(i)?'selected':''}>${name}</option>`).join('')}</select></label></div>
+ <div id="photo-pairs" class="stack"></div></section>`;
+}
+async function loadPhotoPairs(version) {
+ const mount=document.getElementById('photo-pairs');
+ if(!mount)return;
+ const keys=await photoTransaction('readonly',store=>store.getAllKeys());
+ if(version!==renderVersion)return;
+ const dates=[...new Set(keys.filter(key=>/^\d{4}-\d{2}-\d{2}:[0-3]$/.test(key)).map(key=>key.slice(0,10)))].sort();
+ const before=photoBefore||dates.at(-2)||'',after=photoAfter||dates.at(-1)||'';
+ document.getElementById('before-photo').value=before;
+ document.getElementById('after-photo').value=after;
+ for(const [index,name] of poses.entries()) {
+   if(photoPose!=='all'&&photoPose!==String(index))continue;
+   const row=document.createElement('section');row.className='empty';
+   row.innerHTML=`<h3>${name}</h3><div class="fields"><div><strong>Antes</strong></div><div><strong>Después</strong></div></div>`;
+   mount.append(row);
+   const slots=row.querySelectorAll('.fields > div');
+   for(const [i,date] of [before,after].entries()){
+     const blob=date?await photoTransaction('readonly',store=>store.get(date+':'+index)):null;
+     if(version!==renderVersion)return;
+     if(blob)appendLocalMedia(slots[i],blob,'img',name);
+     else slots[i].append(' · Sin foto');
+   }
+ }
+}
+function strengthProgress(dates) {
+ const groups=new Map();
+ for(const date of dates) for(const [index,sets] of Object.entries(day(date).trainingSets||{})) {
+   const name=recordedExercise(day(date),index)||'Ejercicio', key=seriesExerciseKey(name);
+   const values=sets.filter(set=>set.kind!=='warm'&&Number(set.weight)>=0&&set.weight!=null).map(set=>({kg:Number(set.weight)*(set.unit==='lb'?.45359237:1),reps:Number(set.reps)||0}));
+   if(!values.length)continue;
+   const rows=groups.get(key)||{name,points:[]};
+   rows.points.push({date,max:Math.max(...values.map(item=>item.kg)),volume:values.reduce((sum,item)=>sum+item.kg*item.reps,0)});
+   groups.set(key,rows);
+ }
+ return `<section class="card stack"><h2>Fuerza y volumen</h2><p class="muted">Series de trabajo del período. Las libras se convierten a kilos.</p>${groups.size?[...groups.values()].map(({name,points})=>`<details><summary>${esc(name)} · ${format(points.at(-1).max)} kg de carga máxima</summary><ul class="strength-bars">${points.map(row=>`<li>${esc(pretty(row.date))} · ${format(row.max)} kg · volumen ${format(row.volume)} kg × rep.<meter min="0" max="${Math.max(1,...points.map(point=>point.volume))}" value="${row.volume}" aria-label="Volumen de la sesión"></meter></li>`).join('')}</ul></details>`).join(''):'<p>Sin series de trabajo guardadas en este período.</p>'}</section>`;
+}
+function complianceSummary(dates,title='Cumplimiento',photoKeys=null) {
+ const photoSet=new Set(photoKeys||[]);
+ if(!dates.length) return '';
+ const details=`data-compliance data-first="${dates[0]}" data-last="${dates.at(-1)}" data-title="${title}"`;
+ const allGroups=routineGroups(false,state,true);
+ const rows=[['Fotos de comida',0,0],['Peso en ayunas',0,0],['Entrenamientos con video',0,0],['Reportes semanales',0,0],['Cuestionario',0,0]];
+ for(const date of dates.filter(key=>key<=dateKey())){
+   const record=day(date),planned=Object.keys(plan(date)).filter(name=>record.entries?.[name]?.status!=='Omitida');
+   const slots=planned.length?planned:Object.keys(record.mealPhotos||{});
+   rows[0][1]+=slots.filter(name=>record.mealPhotos?.[name]).length;rows[0][2]+=slots.length;
+   rows[1][1]+=Number(record.weight!=null);rows[1][2]++;
+   if(allGroups.some(group=>group.day===(parseDate(date).getDay()+6)%7)){rows[2][2]++;rows[2][1]+=Number(Object.values(record.trainingVideos||{}).some(items=>items.length));}
+   if(parseDate(date).getDay()===0){rows[3][2]++;rows[3][1]+=Number(!!Object.values(record.measures||{}).some(value=>value!=null)&&poses.every((_,index)=>photoSet.has(date+':'+index)));}
+   rows[4][2]++;rows[4][1]+=Number(!!record.journal);
+ }
+ const counts=rows.slice(0,title==='Cumplimiento'?5:4);
+ const tracked=counts.reduce((sum,row)=>sum+row[2],0),done=counts.reduce((sum,row)=>sum+row[1],0);
+ return `<section class="card stack" ${details}><h2>${title}</h2><p class="muted">Seguimiento del período elegido${tracked?' · '+Math.round(done/tracked*100)+' % general':''}.</p>
+ ${counts.map(([label,done,total],i)=>`<label>${label} · ${i===3&&!photoKeys?'Revisando fotos guardadas…':total?`${done}/${total} · ${Math.round(done/total*100)} %`:'Sin actividades previstas'}${total?`<progress value="${done}" max="${total}"></progress>`:''}</label>`).join('')}</section>`;
+}
+
+let dietTab='A';
+function todayWeight(record) {
+ return `<section class="card ui-card accent-purple"><div class="row between"><h2>Peso en ayunas</h2>${record.weight==null?action('Tomar foto','camera-open','weight','primary'):action('Ver','daily-view','weight')}</div>
+ <strong class="stat">${record.weight==null?'—':format(record.weight)+' kg'}</strong>${record.weight!=null?`<p>${esc(stampLabel(record.weightAt))}</p>`:action('Ingresar peso manualmente','weight-manual')}</section>`;
+}
+function todayMealEvidence(record,name) {
+ const timestamp=record.mealPhotos?.[name]||record.entries?.[name]?.at;
+ return `<div class="row between journal-row"><small>${timestamp?esc(stampLabel(timestamp)):''}</small>${record.mealPhotos?.[name]?action('Ver','daily-view',name):action('Tomar foto','daily-retake',name,'primary')}</div>`;
+}
+function todayTrainingAndJournal(record) {
+ const journal=record.journal;
+ const done=Object.values(record.training||{}).filter(Boolean).length;
+ const latestVideo=Object.values(record.trainingVideos||{}).flat().map(video=>video.at).sort().at(-1);
+ const lastActivity=Object.values(record.trainingAt||{}).filter(Boolean).sort().at(-1);
+ return `<section class="card ui-card"><div class="row between"><h2>Entrenamiento</h2>${action('Empezar','start-training','','primary')}</div>${done?`<p>${done} actividad(es) realizadas${lastActivity?' · '+esc(stampLabel(lastActivity)):''}</p>`:''}${latestVideo?`<p>Video guardado · ${esc(stampLabel(latestVideo))}</p>`:''}</section>
+ <section class="card ui-card"><div class="row between"><h2>Cuestionario diario</h2>${action(journal?'Ver':'Responder','journal','','primary')}</div>${journal?`<p>Registrado · ${esc(stampLabel(journal.at))}</p>`:'<p>Registra cómo dormiste y cómo te sentiste hoy.</p>'}</section>`;
+}
+function trainingStrip() {
+ return `<section class="card"><h2>Entrenamiento</h2><p>¿Qué día vas a entrenar?</p><div class="training-strip">
+ ${routineGroups().map(({day,title},i)=>action('Día '+(i+1)+' · '+esc(title),'start-training',shift(monday(selected),day)+'|'+day,trainingDayFilter===day?'primary':'')).join('')||'<p>Sin sesiones asignadas para esta semana.</p>'}</div></section>`;
+}
+function dietPlanPage() {
+ const plans=publishedCoachPlans();
+ const published=plans.find(item=>item.start<=selected&&selected<=item.end)||plans.at(-1);
+ const menu=published?Object.keys(meals).map((name,i)=>[name,coachPortionText(published['menu'+dietTab+i]||'')]):Object.entries(menuTemplate(dietTab)).map(([name,items])=>[name,describe(items)]);
+ return `<section class="card stack"><h1>Plan</h1><h2>Alimentación</h2><div class="training-strip">${['A','B','C','D'].map(key=>action('Opción '+key,'diet-tab',key,dietTab===key?'primary':'')).join('')}</div>
+ ${menu.filter(([,value])=>value).map(([name,value])=>`<div class="empty"><h3>${esc(name)}</h3><p class="assessment-text">${esc(value)}</p></div>`).join('')||'<p>Sin comidas para esta opción.</p>'}
+ <details><summary>Cómo usar tu dieta</summary><p>Consulta las porciones de cada comida. En Hoy puedes registrar lo que comiste y adjuntar una foto.</p>${published?.portions?`<p class="assessment-text">${esc(published.portions)}</p>`:''}</details>
+ <details><summary>Bebidas</summary><p class="assessment-text">${esc(published?.drinks||'Sigue las indicaciones de hidratación de tu coach.')}</p></details>
+ <details><summary>Notas</summary><p class="assessment-text">${esc([published?.restrictions,published?.notes].filter(Boolean).join('\n')||'Sin notas del coach.')}</p></details></section>
+ <section class="card stack"><h2>Rutina asignada</h2>${routineGroups(false,state,true).map(({day,title,exercises})=>`<details><summary>${esc(title)}</summary><ul>${exercises.map(({routine})=>`<li>${esc(routine[1])}${routine[8]==='activity'?(routine[9]?' · '+routine[9]+' min':''):' · '+routine[2]+' × '+routine[3]+' · descanso '+restLabel(routine[4])}</li>`).join('')}</ul>
+ ${action('Entrenar este día','start-training',shift(monday(selected),day)+'|'+day,'primary')}</details>`).join('')||'<p>Sin días asignados.</p>'}</section>${weeklyMenuEditor()}${account?.role==='admin'?routinePlanner():''}`;
+}
+async function loadCompliance(version) {
+ const mount=main.querySelector('[data-compliance]');
+ if(!mount) return;
+ const keys=await photoTransaction('readonly',store=>store.getAllKeys()).catch(()=>[]);
+ if(version!==renderVersion)return;
+ const {first,last,title}=mount.dataset;
+ const dates=Array.from({length:elapsedDays(first,last)+1},(_,index)=>shift(first,index));
+ mount.outerHTML=complianceSummary(dates,title,keys);
+}
+function programmeCompliance() {
+ const start=client?.enrollment?.start, timeline=programmeTimeline(client?.enrollment);
+ if(!timeline||!start||start>dateKey()) return '';
+ return complianceSummary(Array.from({length:Math.min(timeline.total,timeline.elapsed+1)},(_,i)=>shift(start,i)),'Cumplimiento para la garantía');
+}

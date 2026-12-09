@@ -1,10 +1,10 @@
 'use strict';
 
 const prefix = 'pulso-vital-shell-';
-const cacheName = prefix + '84';
+const cacheName = prefix + '85';
 const shell = new URL('./index.html', self.location.href);
 const audioAssets = ['./aviso-descanso.mp3', './aviso-agua.mp3', './aviso-programado.mp3'];
-const pdfAssets = ['./jspdf.umd.min.js', './programme-pdf.js'];
+const pdfAssets = ['./jspdf.umd.min.js', './programme-pdf.js', './pulso-journal.js?v=85'];
 const assets = [shell, ...audioAssets, ...pdfAssets, './manifest.webmanifest', './pulso-192.png', './pulso-512.png'];
 
 self.addEventListener('install', event => {
