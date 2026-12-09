@@ -287,7 +287,7 @@ small{font-size:.9rem}
 </style>
 <script src="./jspdf.umd.min.js" defer></script>
 <script src="./programme-pdf.js" defer></script>
-<script src="./pulso-journal.js?v=91"></script>
+<script src="./pulso-journal.js?v=92"></script>
 <style>
 @media(max-width:760px){.mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.mobile-nav .nav-label{font-size:clamp(.58rem,2.9vw,.77rem)}}
 .meal-action-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35rem;margin-top:.65rem}.meal-action-strip button{min-width:0;min-height:44px;padding:.4rem .28rem;font-size:clamp(.71rem,2.8vw,.86rem);line-height:1.15;white-space:normal}.meal-record-time{display:block;margin-top:.35rem}.strength-bars{list-style:none;padding:0}.strength-bars li{margin:.6rem 0}.strength-bars meter{display:block;width:100%;height:1.3rem}.training-strip{display:flex;gap:.55rem;overflow-x:auto;padding:.25rem 0}.training-strip button{flex:0 0 auto}.journal-row{margin:.7rem 0}.compare-photos .fields{grid-template-columns:repeat(2,minmax(0,1fr))}.compare-photos img{width:100%;height:auto}.series-row .measure-controls{grid-template-columns:auto minmax(0,1fr) auto}.series-row .measure-controls button{padding:.35rem .55rem}
@@ -363,6 +363,16 @@ body .chat-composer .chat-icon{display:grid;place-items:center;width:44px;min-he
 .photo-actions{margin-top:.6rem}
 .daily-reminders summary{cursor:pointer}.daily-reminders>summary small{display:block;margin:.25rem 0 0 1.1rem}
 .reminder-details{padding-top:.65rem}.daily-calories{white-space:nowrap;color:var(--pv-lime)}
+</style>
+<style media="screen">
+.meal-photo-preview{max-height:min(36dvh,320px);width:100%;object-fit:contain}
+.meal-photo-list{margin:0;padding:.6rem;border:1px solid var(--line);border-radius:12px}
+.meal-photo-option{display:grid;grid-template-columns:minmax(0,1fr) minmax(75px,6rem);gap:.5rem;align-items:center;padding:.45rem 0}
+.meal-photo-option label{display:flex;gap:.45rem;align-items:center;margin:0}
+.meal-photo-option input[type=checkbox],.meal-photo-confirm input{flex:none;width:1.2rem;margin:0;accent-color:var(--pv-lime)}
+.meal-photo-confirm{display:flex;align-items:center;gap:.55rem}
+.meal-photo-option [data-meal-grams]:disabled{opacity:.55}
+#camera-meal [data-camera-status][data-error=true]{color:#ffd3d1}
 </style>
 </head>
 <body>
@@ -718,9 +728,9 @@ function today() {
     const entry = record.entries?.[name];
     const scheduled = plan()[name];
     return `<div class="meal today-meal"><div class="row between"><h3>${name}</h3><span class="pill meal-state" data-state="${entry?.status==='Omitida'?'skipped':entry?'done':scheduled?'pending':'empty'}">${entry?.status || (scheduled?'Pendiente':'Sin programar')}</span></div>
-    <small>${time}${scheduled ? ' · '+esc(describe(scheduled)) : ''}</small>
-    ${entry?.items?.length ? `<p>${esc(describe(entry.items))}</p>` : ''}${mealEvidenceTime(record,name)}
-    <div class="meal-action-strip">${todayMealEvidence(record,name)}${scheduled?action('Comí lo planeado','confirm',name,'meal-confirm'):''}
+    <small>${time}</small>
+    ${entry?entry.items?.length?`<p>${esc(describe(entry.items))}</p>`:'':scheduled?`<p>${esc(describe(scheduled))}</p>`:''}${mealEvidenceTime(record,name)}
+    <div class="meal-action-strip">${todayMealEvidence(record,name)}${scheduled&&!entry?action('Comí lo planeado','confirm',name,'meal-confirm'):''}
     ${action(entry?.status==='Omitida'?'Registrar lo que comí':entry?'Editar registro':scheduled?'Cambiar comida':'Registrar comida','meal',name)}
     ${entry?.status==='Omitida'?action('Deshacer omisión','undo-meal-skip',name):!entry?action('Omitir','skip',name):''}</div></div>`;
   }).join('')}</section>${todayTrainingAndJournal(record)}</div>
@@ -3243,12 +3253,16 @@ async function captureCamera() {
   session.stream?.getTracks().forEach(track=>track.stop());
   session.blob=blob;
   session.preview=URL.createObjectURL(blob);
+  if(session.kind.startsWith('meal:')) {
+    showMealPhotoForm(session);
+    return;
+  }
   openDialog(weight?`<form id="camera-weight" class="stack">${cameraToolbar('¿Está correcto el peso?')}<img class="camera-preview" src="${session.preview}" alt="Pantalla capturada de la balanza">
     <p data-camera-status role="status">Leyendo la pantalla…</p>
     <label>Lectura en kg<input name="weight" type="text" inputmode="decimal" required></label>
     <button class="primary">Confirmar y guardar peso</button></form>`
     :`<section class="stack">${cameraToolbar(esc(session.title))}<img class="camera-preview" src="${session.preview}" alt="Vista previa de tu foto">
-    <p data-camera-status role="status"></p>${action('Guardar foto',session.kind.startsWith('meal:')?'camera-save-meal':'camera-save-pose','','primary')}</section>`);
+    <p data-camera-status role="status"></p>${action('Guardar foto','camera-save-pose','','primary')}</section>`);
   dialog.scrollTop=0;
   dialog.querySelector('.camera-toolbar [data-action=close]').focus({preventScroll:true});
   if(!weight) return;
@@ -3573,7 +3587,16 @@ document.addEventListener('input',event=>{
     if(none) none.checked=false;
   }
 });
+document.addEventListener('input',event=>{
+  if(event.target.matches('#camera-meal :is([data-meal-grams],[data-name],[data-grams],[data-density])')) event.target.form.elements.confirmed.checked=false;
+});
 document.addEventListener('change',async event=>{
+  if(event.target.matches('#camera-meal [data-meal-pick]')){
+    const row=event.target.closest('[data-meal-option]');
+    row.querySelector('[data-meal-grams]').disabled=!event.target.checked;
+    event.target.form.elements.confirmed.checked=false;
+    return;
+  }
   if(event.target.matches('#daily-journal [name=outside]')){
     const detail=event.target.form.querySelector('[data-journal-extra]'),visible=event.target.value==='Sí';
     detail.hidden=!visible;detail.querySelector('textarea').required=visible;return;
@@ -3679,6 +3702,7 @@ document.addEventListener('submit',event=>{
   if(!account || (trialTestOnly()&&!intakeRequired()&&!state.intakeDraft?.editing&&!['trial-step','my-programme-report-filters'].includes(form.id))) return;
   if((intakeRequired()||(account.role==='client'&&state.intakeDraft?.editing))&&!['intake-step','intake-send'].includes(form.id)) return;
   switch(form.id) {
+    case 'camera-meal': return saveMealCamera(form);
     case 'chat-text': {
       const message=String(data.get('message')||'').trim();
       if(message&&saveChatMessage({text:message})) render();
@@ -4537,7 +4561,6 @@ document.addEventListener('click',async event=>{
       document.querySelector('#body-photo-controls')?.scrollIntoView();
       document.querySelector('input[data-pose="0"]')?.click();return;
     case 'daily-retake': await openCamera(arg==='weight'?'weight':'meal:'+arg);return;
-    case 'camera-save-meal': await saveMealCamera();return;
     case 'series-video': if(routineAt(Number(arg))) await openCamera('series:'+arg,'environment',trainingDate(Number(arg)));return;
     case 'series-video-start': beginSeriesVideo();return;
     case 'series-video-stop': if(cameraSession?.recorder?.state==='recording') cameraSession.recorder.stop();return;

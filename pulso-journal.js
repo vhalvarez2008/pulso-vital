@@ -31,7 +31,7 @@ async function showDailyEvidence(kind) {
  <div class="row">${action('Cerrar','close')}${action('Repetir foto','daily-retake',kind)}${kind==='weight'?action('Editar peso','weight-manual'):''}</div></section>`);
  const slot=dialog.querySelector('[data-daily-evidence]');
  try {
-   const blob=await photoTransaction('readonly',store=>store.get(kind==='weight'?date+':weight':mealPhotoKey(date,kind)));
+   const blob=await photoTransaction('readonly',store=>store.get(kind==='weight'?date+':weight':(record.mealPhotoIds?.[kind]||mealPhotoKey(date,kind))));
    if(blob&&slot?.isConnected&&storageKey===scope) appendLocalMedia(slot,blob,'img','Foto del registro');
  } catch {if(slot?.isConnected) slot.textContent='No se pudo leer la foto guardada.';}
 }
@@ -42,19 +42,83 @@ function appendLocalMedia(slot,blob,tag,label='') {
  else {media.controls=true;media.preload='metadata';media.addEventListener('loadeddata',()=>URL.revokeObjectURL(url),{once:true});}
  slot.append(media);
 }
-async function saveMealCamera() {
- const session=cameraSession;
- if(!session?.kind.startsWith('meal:')||!session.blob||session.saving) return;
- session.saving=true;
+function mealPhotoOptions(scheduled,registered) {
+ const options=scheduled.map(item=>({item,checked:false}));
+ for(const item of registered) {
+   const match=options.find(option=>!option.checked&&foodKey(option.item.name)===foodKey(item.name));
+   if(match){match.item=item;match.checked=true;}
+   else options.push({item,checked:true});
+ }
+ return options;
+}
+function showMealPhotoForm(session) {
  const name=session.kind.slice(5);
+ session.mealPlanned=plan(session.date)[name]||[];
+ session.mealOptions=mealPhotoOptions(session.mealPlanned,day(session.date).entries?.[name]?.items||[]);
+ openDialog(`<form id="camera-meal" class="stack">${cameraToolbar(esc(name))}
+ <img class="camera-preview meal-photo-preview" src="${session.preview}" alt="Foto de tu plato">
+ <fieldset class="meal-photo-list"><legend>¿Qué comiste?</legend>
+ ${session.mealOptions.length?session.mealOptions.map(({item,checked},index)=>`<div class="meal-photo-option" data-meal-option>
+ <label><input type="checkbox" data-meal-pick="${index}" ${checked?'checked':''}><span>${esc(describe([item]))}</span></label>
+ <input type="text" inputmode="decimal" data-meal-grams aria-label="Gramos de ${esc(item.name)}" placeholder="Gramos" value="${esc(item.grams)}" ${checked?'':'disabled'}>
+ </div>`).join(''):'<p>Añade lo que comiste para registrar este plato.</p>'}</fieldset>
+ <div id="items" class="stack"></div>${action('Añadir otro alimento','ingredient')}
+ <label class="meal-photo-confirm"><input type="checkbox" name="confirmed" required> Confirmo que los alimentos y las porciones son correctos.</label>
+ <p data-camera-status role="status"></p><button class="primary">Guardar foto y comida</button></form>`);
+ dialog.scrollTop=0;
+}
+function matchesPlannedMeal(items,planned) {
+ const identity=item=>JSON.stringify([foodKey(item.name),item.grams??null,item.portion??null]);
+ const keys=list=>list.map(identity).sort();
+ return planned.length>0&&JSON.stringify(keys(items))===JSON.stringify(keys(planned));
+}
+async function saveMealCamera(form) {
+ const session=cameraSession;
+ if(!session?.kind.startsWith('meal:')||!session.blob||session.saving||!form.elements.confirmed.checked) return;
+ const items=[];
+ for(const checkbox of form.querySelectorAll('[data-meal-pick]:checked')){
+   const option=session.mealOptions[Number(checkbox.dataset.mealPick)];
+   const input=checkbox.closest('[data-meal-option]').querySelector('[data-meal-grams]');
+   const grams=decimalInput(input.value);
+   if(grams!==null&&!(grams>0&&grams<=10000)){
+     cameraStatus('Revisa los gramos de '+option.item.name+'.',true);input.focus();return;
+   }
+   const item={...option.item,grams};
+   if(grams!==(option.item.grams??null)){delete item.portion;delete item.spoken;}
+   items.push(item);
+ }
+ items.push(...editorItems(form));
+ if(!items.length) return cameraStatus('Marca o añade al menos un alimento antes de guardar.',true);
+ session.saving=true;
+ const submit=form.querySelector('button[type=submit],button:not([type])');
+ submit.disabled=true;
+ const name=session.kind.slice(5),photoId=mealPhotoKey(session.date,name)+':'+crypto.randomUUID(),scope=storageKey;
+ let stored=false;
  try {
-   await photoTransaction('readwrite',store=>store.put(session.blob,mealPhotoKey(session.date,name)));
-   if(cameraSession!==session) return;
-   const record=editDay(session.date),previous=record.mealPhotos;
-   record.mealPhotos={...previous,[name]:stamp()};
-   if(!save()){record.mealPhotos=previous;throw Error('storage');}
-   stopCamera();dialog.close();render();notify('Foto de '+name.toLowerCase()+' guardada.');
- } catch {session.saving=false;cameraStatus('No se pudo guardar la foto. Vuelve a intentar.',true);}
+   await photoTransaction('readwrite',store=>store.add(session.blob,photoId));
+   stored=true;
+   if(scope!==storageKey||cameraSession!==session||!dialog.open)return;
+   const record=editDay(session.date);
+   const previous={entries:record.entries,mealPhotos:record.mealPhotos,mealPhotoIds:record.mealPhotoIds};
+   const previousFoods=state.savedFoods,at=stamp();
+   const status=matchesPlannedMeal(items,session.mealPlanned)?'Comí lo planeado':'Comí otra cosa';
+   record.entries={...previous.entries,[name]:{...previous.entries?.[name],status,items,at}};
+   record.mealPhotos={...previous.mealPhotos,[name]:at};
+   record.mealPhotoIds={...previous.mealPhotoIds,[name]:photoId};
+   rememberFoods(items);
+   if(!save()){
+     Object.assign(record,previous);state.savedFoods=previousFoods;
+     throw Error('storage');
+   }
+   stored=false;
+   stopCamera();dialog.close();render();notify('Foto y comida guardadas.');
+ } catch {
+   if(cameraSession===session) cameraStatus('No se pudo guardar la foto y la comida. Vuelve a intentar.',true);
+ } finally {
+   if(stored&&scope===storageKey) await photoTransaction('readwrite',store=>store.delete(photoId)).catch(()=>{});
+   session.saving=false;
+   submit.disabled=false;
+ }
 }
 function startTrainingDay(raw='') {
  selected=dateKey();
