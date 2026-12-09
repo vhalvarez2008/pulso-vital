@@ -398,6 +398,11 @@ svg.weight-chart{background:#f1f4ea;padding:.2rem;border-radius:0}
 .trend-legend .reference{border-color:#d2baf1}
 .photo-missing-front{padding:.7rem;border-left:3px solid var(--pv-lime)}
 </style>
+<style media="screen">
+.meal-dialog-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+.meal-dialog-actions button{width:100%;min-width:0;min-height:46px;padding:.5rem .4rem;line-height:1.2;white-space:normal}
+.meal-dialog-actions .meal-dialog-center{grid-column:1/-1;justify-self:center;width:calc((100% - .65rem)/2)}
+</style>
 </head>
 <body>
 <section id="intro" hidden aria-label="Bienvenida"><div class="intro-content"><div class="brand-mark intro-logo" aria-hidden="true"></div><h1 id="welcome">¡Bienvenido!</h1><p class="intro-name">Pulso Vital</p><p id="intro-message">Cuida tu salud. Avanza a tu ritmo.</p><div class="load-track" aria-hidden="true"><div class="load-fill"></div></div></div></section>
@@ -3459,15 +3464,16 @@ function mealRegisterDialog(name) {
   if(!Object.hasOwn(meals,name)) return;
   if(!plan()[name]?.length) return mealDialog(name);
   openDialog(`<section class="stack"><h2>${esc(name)}</h2><p>¿Qué comiste?</p>
-    <div class="compact-actions">${action('Comí lo planeado','confirm',name,'primary')}${action('Cambiar comida','meal',name)}</div>
-    <div>${action('Cancelar','close')}</div></section>`);
+    <div class="meal-dialog-actions">${action('Comí lo planeado','confirm',name,'primary')}${action('Cambiar comida','meal',name)}
+    ${action('Cancelar','close','','meal-dialog-center')}</div></section>`);
 }
 function mealDialog(name) {
   const previous = day().entries?.[name];
   const items = previous?.items?.length ? previous.items : plan()[name] || [food('',null)];
   openDialog(`<form id="meal-form" class="stack" data-meal="${esc(name)}"><h2>${esc(name)}</h2><p>Registra lo que realmente comiste. Completa las kcal por 100 g con el envase si conoces el dato.</p>
   <div id="items" class="stack">${items.map(foodRow).join('')}</div>
-  <div class="row">${action('Añadir ingrediente','ingredient')}${action('Omití esta comida','skip',name)}</div><div class="row">${action('Cerrar','close')}<button class="primary">Guardar lo que comí</button></div></form>`);
+  <div class="meal-dialog-actions">${action('Añadir ingrediente','ingredient')}${action('Omitir esta comida','skip',name)}
+  ${action('Cerrar','close')}<button type="submit" class="primary">Guardar lo que comí</button></div></form>`);
 }
 function foodRow(item) {
   const {portion,spoken}=item;
