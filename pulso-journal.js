@@ -28,7 +28,7 @@ async function showDailyEvidence(kind) {
  <p>${kind==='weight'?`${format(record.weight)} kg · ${esc(stampLabel(record.weightAt))}`:
    `${esc(meal?.status||'Foto de comida')} · ${esc(stampLabel(record.mealPhotos?.[kind]||meal?.at))}`}</p>
  ${meal?.items?.length?`<p>${esc(describe(meal.items))}</p>`:''}<div data-daily-evidence></div>
- <div class="row">${action('Cerrar','close')}${action('Repetir foto','daily-retake',kind)}${kind==='weight'?action('Editar peso','weight-manual'):''}</div></section>`);
+ <div class="paired-actions">${action('Repetir foto','daily-retake',kind)}${kind==='weight'?action('Editar peso','weight-manual'):''}${action('Cerrar','close','',kind==='weight'?'center-action':'')}</div></section>`);
  const slot=dialog.querySelector('[data-daily-evidence]');
  try {
    const blob=await photoTransaction('readonly',store=>store.get(kind==='weight'?date+':weight':(record.mealPhotoIds?.[kind]||mealPhotoKey(date,kind))));
@@ -457,9 +457,9 @@ function dietPlanPage() {
  const menu=published?Object.keys(meals).map((name,i)=>[name,coachPortionText(published['menu'+dietTab+i]||'')]):Object.entries(menuTemplate(dietTab)).map(([name,items])=>[name,describe(items)]);
  return `<section class="card stack"><h1>Plan</h1><h2>Alimentación</h2><div class="training-strip">${['A','B','C','D'].map(key=>action('Opción '+key,'diet-tab',key,dietTab===key?'primary':'')).join('')}</div>
  ${menu.filter(([,value])=>value).map(([name,value])=>`<div class="empty"><h3>${esc(name)}</h3><p class="assessment-text">${esc(value)}</p></div>`).join('')||'<p>Sin comidas para esta opción.</p>'}
- <details><summary>Cómo usar tu dieta</summary><p>Consulta las porciones de cada comida. En Hoy puedes registrar lo que comiste y adjuntar una foto.</p>${published?.portions?`<p class="assessment-text">${esc(published.portions)}</p>`:''}</details>
- <details><summary>Bebidas</summary><p class="assessment-text">${esc(published?.drinks||'Sigue las indicaciones de hidratación de tu coach.')}</p></details>
- <details><summary>Notas</summary><p class="assessment-text">${esc([published?.restrictions,published?.notes].filter(Boolean).join('\n')||'Sin notas del coach.')}</p></details></section>
+ <details class="plan-guide"><summary>Cómo usar tu dieta</summary><p>Consulta las porciones de cada comida. En Hoy puedes registrar lo que comiste y adjuntar una foto.</p>${published?.portions?`<p class="assessment-text">${esc(published.portions)}</p>`:''}</details>
+ <details class="plan-guide"><summary>Bebidas</summary><p class="assessment-text">${esc(published?.drinks||'Sigue las indicaciones de hidratación de tu coach.')}</p></details>
+ <details class="plan-guide"><summary>Notas</summary><p class="assessment-text">${esc([published?.restrictions,published?.notes].filter(Boolean).join('\n')||'Sin notas del coach.')}</p></details></section>
  <section class="card stack"><h2>Rutina asignada</h2>${routineGroups(false,state,true).map(({day,title,exercises})=>`<details><summary>${esc(title)}</summary><ul>${exercises.map(({routine})=>`<li>${esc(routine[1])}${routine[8]==='activity'?(routine[9]?' · '+routine[9]+' min':''):' · '+routine[2]+' × '+routine[3]+' · descanso '+restLabel(routine[4])}</li>`).join('')}</ul>
  ${action('Entrenar este día','start-training',shift(monday(selected),day)+'|'+day,'primary')}</details>`).join('')||'<p>Sin días asignados.</p>'}</section>${weeklyMenuEditor()}${account?.role==='admin'?routinePlanner():''}`;
 }

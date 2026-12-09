@@ -287,7 +287,7 @@ small{font-size:.9rem}
 </style>
 <script src="./jspdf.umd.min.js" defer></script>
 <script src="./programme-pdf.js" defer></script>
-<script src="./pulso-journal.js?v=94"></script>
+<script src="./pulso-journal.js?v=96"></script>
 <style>
 @media(max-width:760px){.mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.mobile-nav .nav-label{font-size:clamp(.58rem,2.9vw,.77rem)}}
 .meal-action-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35rem;margin-top:.65rem}.meal-action-strip button{min-width:0;min-height:44px;padding:.4rem .28rem;font-size:clamp(.71rem,2.8vw,.86rem);line-height:1.15;white-space:normal}.meal-record-time{display:block;margin-top:.35rem}.strength-bars{list-style:none;padding:0}.strength-bars li{margin:.6rem 0}.strength-bars meter{display:block;width:100%;height:1.3rem}.training-strip{display:flex;gap:.55rem;overflow-x:auto;padding:.25rem 0}.training-strip button{flex:0 0 auto}.journal-row{margin:.7rem 0}.compare-photos .fields{grid-template-columns:repeat(2,minmax(0,1fr))}.compare-photos img{width:100%;height:auto}.series-row .measure-controls{grid-template-columns:auto minmax(0,1fr) auto}.series-row .measure-controls button{padding:.35rem .55rem}
@@ -303,7 +303,7 @@ body{
   --pv-forest:#12532c;--pv-lime:#f1e6d2;--pv-white:#12532c;
   --pv-wash:#1c6038;--pv-border:#628c6e;
   --ink:#f3f9ef;--green:#f1e6d2;--white:#12532c;--line:#628c6e;
-  --pv-muted:#cee5d0;--pv-control-ink:#14381e;
+  --pv-muted:#e0efdf;--muted:var(--pv-muted);--pv-control-ink:#14381e;
   background:var(--pv-forest);color:var(--ink)
 }
 body:has(#login:not([hidden])),#intro,#app,#app main,header,.card,.login-layout,.login-card,.mobile-nav,dialog{
@@ -402,6 +402,41 @@ svg.weight-chart{background:#f1f4ea;padding:.2rem;border-radius:0}
 .meal-dialog-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
 .meal-dialog-actions button{width:100%;min-width:0;min-height:46px;padding:.5rem .4rem;line-height:1.2;white-space:normal}
 .meal-dialog-actions .meal-dialog-center{grid-column:1/-1;justify-self:center;width:calc((100% - .65rem)/2)}
+</style>
+<style media="screen">
+body :is(.card,dialog) details p{color:var(--ink)}
+body :is(.card,dialog) summary{color:var(--ink);font-weight:650}
+.card :is(.dictation-button,.check-input,.intake-food-grid input),dialog input[type=checkbox]{accent-color:var(--pv-lime)}
+.review-grid article:nth-child(n){color:var(--ink);background:var(--pv-wash);border-color:var(--pv-border)}
+#app .client-context small,.pose-card small,.series-summary,.card details .assessment-text{color:var(--ink)}
+body [data-camera-status][data-error=true]{color:#ffd3d1}
+body :is(.card,dialog) :is(button,.button-link){overflow-wrap:anywhere;white-space:normal;line-height:1.2}
+.meal-buttons{display:flex;gap:.45rem;align-items:stretch}
+.meal-buttons>button,.meal-buttons>.button-link{min-height:44px}
+/* Las filas compuestas solo por acciones comparten ancho y altura. */
+body :is(main,dialog) .row:not(.between):has(>:is(button,.button-link):nth-child(2)):not(:has(>:not(button,.button-link))){
+  display:flex;flex-wrap:wrap;justify-content:center;align-items:stretch;gap:.55rem
+}
+body :is(main,dialog) .row:not(.between):has(>:is(button,.button-link):nth-child(2)):not(:has(>:not(button,.button-link)))>:is(button,.button-link){
+  flex:0 0 calc((100% - .55rem)/2);min-width:0;min-height:44px;box-sizing:border-box;display:grid;place-items:center;text-align:center;padding:.5rem .35rem
+}
+.paired-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.55rem}
+.paired-actions>button{min-width:0;min-height:44px;padding:.5rem .35rem}
+.paired-actions>.center-action{grid-column:1/-1;justify-self:center;width:calc((100% - .55rem)/2)}
+.exercise-content{display:grid;gap:.75rem}
+.exercise-prescription{display:grid;gap:.2rem;border-left:3px solid var(--pv-lime);padding:.45rem .6rem;color:var(--ink)}
+.exercise-prescription strong{font-size:1.12rem}
+.exercise-prescription small{color:var(--pv-muted)}
+.exercise-rest{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:.55rem;padding:.6rem;background:var(--pv-wash)}
+.exercise-rest small,.exercise-rest output{display:block}
+.exercise-rest .rest-clock{width:max-content;margin-top:.3rem;background:transparent;color:var(--ink);padding:0;text-align:left}
+body .exercise-content .exercise-guide,body .exercise-content .exercise-guide:hover{
+  width:max-content;max-width:100%;padding:.25rem 0;border:0;background:transparent;box-shadow:none;color:var(--pv-lime);text-decoration:underline;text-underline-offset:.2em
+}
+.exercise-completion{border-top:1px solid var(--pv-border);padding-top:.7rem}
+.plan-guide{padding:.7rem .8rem;background:var(--pv-wash);border:1px solid var(--pv-border)}
+.plan-guide summary{cursor:pointer}
+.plan-guide p{margin:.7rem 0 .15rem}
 </style>
 </head>
 <body>
@@ -949,12 +984,15 @@ function trainingSection() {
         const key=date+':'+index;
         return `<details class="programme-fold exercise-fold" data-fold="exercise-${key}" name="workout-${date}">
           <summary><span>${esc(exercise)}${done?' <span class="pill">✓ Realizado</span>':''}</span></summary>
-          <div class="fold-content"><p>${kind==='activity'?`<strong>${minutes?'Duración prevista: '+minutes+' min':'Actividad sin series'}</strong>`:`<strong>${sets} series de ${reps}</strong> · Descanso de ${restLabel(rest)}`}${warm?' · '+esc(warm):''}</p>
-          <div class="row">${url?`<a class="button-link exercise-video" href="${esc(url)}" target="_blank" rel="noopener noreferrer">▶ Ver video</a>`:''}${action(done?'Desmarcar':'Marcar realizado','training',index)}${action(done?.alternative?'Editar ejercicio realizado':'Hice otro ejercicio','training-alternative',index)}</div>
-          ${kind==='activity'?'':`<div class="row meal-buttons">${action('Iniciar descanso','timer',index,'primary')}<output class="rest-clock" id="rest-${key}" aria-label="Tiempo de descanso" aria-live="off">${restLabel(restTime(key,rest))}</output></div>
-          <div class="row meal-buttons">${action(day(date).trainingSets?.[index]?.length?'Editar series y cargas':'Registrar series y cargas','training-sets',index)}</div>
-          ${action('Grabar serie','series-video',index)}${day(date).trainingVideos?.[index]?.length?action('Ver grabaciones','series-video-view',index):''}${seriesSummary(day(date).trainingSets?.[index])}
+          <div class="fold-content exercise-content">
+          <div class="exercise-prescription"><strong>${kind==='activity'?(minutes?'Duración prevista: '+minutes+' min':'Actividad sin series'):sets+' series de '+reps}</strong>${warm?`<small>${esc(warm)}</small>`:''}</div>
+          ${url?`<a class="exercise-video exercise-guide" href="${esc(url)}" target="_blank" rel="noopener noreferrer">▶ Ver video del ejercicio</a>`:''}
+          ${kind==='activity'?'':`<div class="exercise-rest"><div><small>Descanso · ${restLabel(rest)} programado</small><output class="rest-clock" id="rest-${key}" aria-label="Tiempo de descanso" aria-live="off">${restLabel(restTime(key,rest))}</output></div>${action('Iniciar descanso','timer',index)}</div>
+          <div class="paired-actions">${action(day(date).trainingSets?.[index]?.length?'Editar series y cargas':'Registrar series y cargas','training-sets',index,'primary')}${action('Grabar serie','series-video',index)}</div>
+          ${day(date).trainingVideos?.[index]?.length?action('Ver grabaciones','series-video-view',index,'exercise-guide'):''}
+          ${seriesSummary(day(date).trainingSets?.[index])}
           ${previousSeriesDetails(seriesHistory(date,index).previous)}`}
+          <div class="paired-actions exercise-completion">${action(done?'Desmarcar':'Marcar realizado','training',index)}${action(done?.alternative?'Editar ejercicio realizado':'Hice otro ejercicio','training-alternative',index)}</div>
           ${done&&day(date).trainingAt?.[index]?`<small>Realizado · ${esc(stampLabel(day(date).trainingAt[index]))}</small>`:''}
           ${done?.alternative?`<p>Ejercicio realizado: <strong>${esc(done.alternative)}</strong></p>`:''}</div></details>`;
       }).join('')}</div></details>`;
