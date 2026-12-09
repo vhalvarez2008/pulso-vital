@@ -287,7 +287,7 @@ small{font-size:.9rem}
 </style>
 <script src="./jspdf.umd.min.js" defer></script>
 <script src="./programme-pdf.js" defer></script>
-<script src="./pulso-journal.js?v=92"></script>
+<script src="./pulso-journal.js?v=93"></script>
 <style>
 @media(max-width:760px){.mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.mobile-nav .nav-label{font-size:clamp(.58rem,2.9vw,.77rem)}}
 .meal-action-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35rem;margin-top:.65rem}.meal-action-strip button{min-width:0;min-height:44px;padding:.4rem .28rem;font-size:clamp(.71rem,2.8vw,.86rem);line-height:1.15;white-space:normal}.meal-record-time{display:block;margin-top:.35rem}.strength-bars{list-style:none;padding:0}.strength-bars li{margin:.6rem 0}.strength-bars meter{display:block;width:100%;height:1.3rem}.training-strip{display:flex;gap:.55rem;overflow-x:auto;padding:.25rem 0}.training-strip button{flex:0 0 auto}.journal-row{margin:.7rem 0}.compare-photos .fields{grid-template-columns:repeat(2,minmax(0,1fr))}.compare-photos img{width:100%;height:auto}.series-row .measure-controls{grid-template-columns:auto minmax(0,1fr) auto}.series-row .measure-controls button{padding:.35rem .55rem}
@@ -357,7 +357,11 @@ progress,meter{accent-color:var(--pv-lime)}
 .chat-composer{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:end;gap:.4rem}
 .chat-composer textarea{min-width:0;min-height:46px;margin:0}
 body .chat-composer .chat-icon{display:grid;place-items:center;width:44px;min-height:44px;border-radius:50%;padding:0;line-height:1;font-size:1.25rem}
-.meal-action-strip .meal-confirm{font-size:.72rem;line-height:1.12;padding:.25rem .18rem;font-weight:600}
+.account-bar-line{display:flex;align-items:center;justify-content:space-between;gap:.6rem}
+.account-context{margin-top:.35rem}
+body #app button.session-link,body #app button.session-link:hover{margin:0;padding:.25rem 0;min-height:36px;background:transparent;border:0;border-radius:0;box-shadow:none;color:var(--ink);text-decoration:underline;text-underline-offset:.2em;white-space:nowrap}
+.journal-card{text-align:center}.journal-card h2{margin-bottom:.4rem}.journal-card p{margin:.3rem auto .8rem}.journal-card button{min-width:8rem}
+.meal-action-strip button{min-height:44px}
 .compact-actions{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35rem}
 .compact-actions button{min-width:0;min-height:44px;padding:.35rem .2rem;font-size:clamp(.7rem,2.8vw,.86rem);line-height:1.15;white-space:normal}
 .photo-actions{margin-top:.6rem}
@@ -377,7 +381,7 @@ body .chat-composer .chat-icon{display:grid;place-items:center;width:44px;min-he
 </head>
 <body>
 <section id="intro" hidden aria-label="Bienvenida"><div class="intro-content"><div class="brand-mark intro-logo" aria-hidden="true"></div><h1 id="welcome">¡Bienvenido!</h1><p class="intro-name">Pulso Vital</p><p id="intro-message">Cuida tu salud. Avanza a tu ritmo.</p><div class="load-track" aria-hidden="true"><div class="load-fill"></div></div></div></section>
-<section id="login" class="wrap login-shell" hidden></section><div id="app" hidden><header><div class="wrap top"><div class="brand"><span class="brand-mark" aria-hidden="true"></span> Pulso <strong>Vital</strong></div><div class="row account-actions"><span id="account-greeting"></span><button type="button" data-action="logout">Cerrar sesión</button></div></div></header>
+<section id="login" class="wrap login-shell" hidden></section><div id="app" hidden><header><div class="wrap top"><div class="brand"><span class="brand-mark" aria-hidden="true"></span> Pulso <strong>Vital</strong></div></div></header>
 <div class="wrap"><main id="main"></main></div><nav id="mobile-nav" class="mobile-nav" aria-label="Accesos rápidos"></nav>
 </div><dialog id="dialog"></dialog><div id="notice" role="status" hidden></div>
 <script>
@@ -718,10 +722,14 @@ function userGreeting() {
   const ownName=account?.role==='admin'?(client?'':state.profile.name):state.profile.name||client?.name;
   return 'Hola, '+(ownName?.trim().split(/\s+/)[0]|| (account?.username||'bienvenido'));
 }
+function accountBar() {
+  const context=account?.role==='admin'&&client?`<div class="account-context">Ficha de <strong>${esc(client.name)}</strong> · <a href="${esc(clientLink(null,'Clientes'))}">Volver a Clientes</a>${client.sample?' · Registros ficticios':' · '+action('Simular una semana','sample-week',client.id)}</div>`:'';
+  return `<div class="client-context account-bar"><div class="account-bar-line"><strong>${esc(userGreeting())}</strong>${action('Cerrar sesión','logout','','session-link')}</div>${context}</div>`;
+}
 function today() {
   const record = day();
   const totals = intake(record);
-  return `<section class="hero"><div class="hero-content"><p>${esc(pretty(selected))}${demo?" · Demo personal":""}</p><h1>${esc(userGreeting())}</h1><p>Consulta tu menú y registra lo que hiciste.</p>${action('▶ Probar aviso hablado','speak')}</div><div class="hero-photo" aria-hidden="true"></div></section>
+  return `<section class="hero"><div class="hero-content"><p>${esc(pretty(selected))}${demo?" · Demo personal":""}</p><h1>Hoy</h1><p>Consulta tu menú y registra lo que hiciste.</p>${action('▶ Probar aviso hablado','speak')}</div><div class="hero-photo" aria-hidden="true"></div></section>
   <div class="grid"><div>${todayWeight(record)}<section class="card ui-card"><div class="row between"><h2>Alimentación</h2>${dateField}</div>
   <label class="compact week-choice" data-choice="${menuChoice()}">Menú del día<select id="menu">${menuOptions(menuChoice())}</select></label>
   ${Object.entries(meals).map(([name,time])=>{
@@ -730,9 +738,9 @@ function today() {
     return `<div class="meal today-meal"><div class="row between"><h3>${name}</h3><span class="pill meal-state" data-state="${entry?.status==='Omitida'?'skipped':entry?'done':scheduled?'pending':'empty'}">${entry?.status || (scheduled?'Pendiente':'Sin programar')}</span></div>
     <small>${time}</small>
     ${entry?entry.items?.length?`<p>${esc(describe(entry.items))}</p>`:'':scheduled?`<p>${esc(describe(scheduled))}</p>`:''}${mealEvidenceTime(record,name)}
-    <div class="meal-action-strip">${todayMealEvidence(record,name)}${scheduled&&!entry?action('Comí lo planeado','confirm',name,'meal-confirm'):''}
-    ${action(entry?.status==='Omitida'?'Registrar lo que comí':entry?'Editar registro':scheduled?'Cambiar comida':'Registrar comida','meal',name)}
-    ${entry?.status==='Omitida'?action('Deshacer omisión','undo-meal-skip',name):!entry?action('Omitir','skip',name):''}</div></div>`;
+    <div class="meal-action-strip">${todayMealEvidence(record,name)}
+    ${action('Registrar comida','meal-register',name)}
+    ${entry?.status==='Omitida'?action('Deshacer omisión','undo-meal-skip',name):action('Omitir',entry?'meal-omit-review':'skip',name)}</div></div>`;
   }).join('')}</section>${todayTrainingAndJournal(record)}</div>
   <aside>${remindersForDay(record,selected)}<section class="card ui-card accent-blue"><h2>Agua</h2><strong class="stat">${format(record.water ?? 0)} ml</strong>
   <div class="compact-actions water-actions">${action('−250 ml','water',-250)}${action('+250 ml','water',250)}${action('+500 ml','water',500)}${action('Editar','water-edit')}</div></section>
@@ -3112,7 +3120,7 @@ function render() {
   if(intakeRequired() || (account?.role==='client'&&state.intakeDraft?.editing)) {
     mobileNav.hidden=true;
     main.dataset.page='Bienvenida';
-    main.innerHTML=intakeWizard();
+    main.innerHTML=accountBar()+intakeWizard();
     const stepForm=main.querySelector('#intake-step');
     if(stepForm&&state.intakeDraft?.editing) stepForm.dataset.initial=JSON.stringify([...new FormData(stepForm)]);
     return;
@@ -3120,7 +3128,7 @@ function render() {
   if(trialTestOnly()) {
     mobileNav.hidden=true;
     main.dataset.page='Test';
-    main.innerHTML=trialView();
+    main.innerHTML=accountBar()+trialView();
     return;
   }
   const content=({Hoy:today,Plan:dietPlanPage,Chat:chatPage,Programa:programme,Rutina:routinePage,Progreso:progress,Ficha:profile,Clientes:clientPanel,Ayuda:help})[page]();
@@ -3133,10 +3141,9 @@ function render() {
   main.dataset.page = page;
   mobileNav.innerHTML = [['Hoy','⌂'],['Plan','▤'],['Progreso','↗'],['Chat','◇'],['Programa','▦']].map(([section,icon])=>
     `<button type="button" data-action="page" data-arg="${section}" aria-current="${(section===page||(section==='Hoy'&&page==='Rutina'))?'page':'false'}"><span class="nav-icon" aria-hidden="true">${icon}</span><span class="nav-label">${section==='Programa'?'Mi programa':section}</span></button>`).join('');
-  const scope = client ? `<div class="client-context">Ficha de <strong>${esc(client.name)}</strong> · ${account?.role==='client'?'Acceso de cliente':`<a href="${esc(clientLink(null,'Clientes'))}">Volver a Clientes</a>${client.sample?' · Registros ficticios':' · '+action('Simular una semana','sample-week',client.id)}`}</div>` : '';
   const secondary=['Ficha','Ayuda','Rutina','Clientes'].includes(page);
   const back=secondary?action('← Volver','page',returnSection[page]||(page==='Rutina'?'Hoy':'Programa'),'subpage-back'):'';
-  main.innerHTML = scope+back+content;
+  main.innerHTML = accountBar()+back+content;
   const coachForm=page==='Ficha'?main.querySelector('#coach-plan-form'):null;
   if(coachForm) updateCoachCalories(coachForm);
   if(oldPage!==page && typeof main.animate==='function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -3427,6 +3434,13 @@ function saveMenuTemplate(choice,meal,items) {
   rememberFoods(items);
   dialog.close();
   update('Menú '+choice+' actualizado.');
+}
+function mealRegisterDialog(name) {
+  if(!Object.hasOwn(meals,name)) return;
+  if(!plan()[name]?.length) return mealDialog(name);
+  openDialog(`<section class="stack"><h2>${esc(name)}</h2><p>¿Qué comiste?</p>
+    <div class="compact-actions">${action('Comí lo planeado','confirm',name,'primary')}${action('Cambiar comida','meal',name)}</div>
+    <div>${action('Cancelar','close')}</div></section>`);
 }
 function mealDialog(name) {
   const previous = day().entries?.[name];
@@ -4533,12 +4547,30 @@ document.addEventListener('click',async event=>{
       editDay().water=Math.max(0,(Number(day().water)||0)+amount);update('Agua actualizada.');break;
     }
     case 'water-edit':openDialog(`<form id="water-form" class="stack"><h2>Agua del día</h2><label>Total en ml<input name="water" type="number" min="0" step="1" value="${day().water||0}" required></label><div class="row">${action('Cerrar','close')}<button class="primary">Guardar</button></div></form>`);break;
-    case 'meal':mealDialog(arg);break;
-    case 'confirm':recordMeal(arg,'Comí lo planeado',plan()[arg]);break;
+    case 'meal-register':mealRegisterDialog(arg);break;
+    case 'meal':if(Object.hasOwn(meals,arg)) mealDialog(arg);break;
+    case 'confirm': {
+      const scheduled=Object.hasOwn(meals,arg)?plan()[arg]:null;
+      if(scheduled?.length) recordMeal(arg,'Comí lo planeado',scheduled);
+      break;
+    }
+    case 'meal-omit-review': {
+      if(!Object.hasOwn(meals,arg)||!day().entries?.[arg]?.items?.length) break;
+      openDialog(`<section class="stack"><h2>¿Omitir ${esc(arg.toLowerCase())}?</h2><p>Puedes recuperar el registro con Deshacer omisión.</p><div class="row">${action('Cancelar','close')}${action('Omitir','meal-omit-saved',arg)}</div></section>`);
+      break;
+    }
+    case 'meal-omit-saved': {
+      const entry=day().entries?.[arg];
+      if(!Object.hasOwn(meals,arg)||!entry?.items?.length) break;
+      editDay().entries[arg]={status:'Omitida',items:[],at:stamp(),beforeSkip:entry};
+      dialog.close();update('Comida marcada como omitida.');break;
+    }
     case 'skip':recordMeal(arg,'Omitida',[]);break;
     case 'undo-meal-skip': {
       const entries=day().entries;
       if(entries?.[arg]?.status!=='Omitida') break;
+      const saved=entries[arg].beforeSkip;
+      if(saved){entries[arg]=saved;update('Registro de comida recuperado.');break;}
       delete entries[arg];
       update(plan()[arg]?'Omisión deshecha. La comida vuelve a Pendiente.':'Omisión deshecha. La comida queda Sin programar.');
       break;
@@ -4847,8 +4879,6 @@ if(closedScreen) {
 } else {
   if(account && (account.role==='admin'||(client?.id===account.clientId && page!=='Clientes'))) {
     app.hidden=false;
-    document.querySelector('#account-greeting').textContent=userGreeting();
-    document.querySelector('.account-actions [data-action=logout]').setAttribute('aria-label',account.role==='admin'?'Cerrar sesión de administrador':'Cerrar sesión de cliente');
     render();
     if(['#coach-plan','#plan-publicado'].includes(location.hash)) {
       document.getElementById(location.hash.slice(1))?.scrollIntoView();

@@ -431,7 +431,7 @@ function todayTrainingAndJournal(record) {
  const latestVideo=Object.values(record.trainingVideos||{}).flat().map(video=>video.at).sort().at(-1);
  const lastActivity=Object.values(record.trainingAt||{}).filter(Boolean).sort().at(-1);
  return `<section class="card ui-card"><div class="row between"><h2>Entrenamiento</h2>${action('Empezar','start-training','','primary')}</div>${done?`<p>${done} actividad(es) realizadas${lastActivity?' · '+esc(stampLabel(lastActivity)):''}</p>`:''}${latestVideo?`<p>Video guardado · ${esc(stampLabel(latestVideo))}</p>`:''}</section>
- <section class="card ui-card"><div class="row between"><h2>Cuestionario diario</h2>${action(journal?'Ver':'Responder','journal','','primary')}</div>${journal?`<p>Registrado · ${esc(stampLabel(journal.at))}</p>`:'<p>Registra cómo dormiste y cómo te sentiste hoy.</p>'}</section>`;
+ <section class="card ui-card journal-card"><h2>Cuestionario diario</h2>${journal?`<p>Registrado · ${esc(stampLabel(journal.at))}</p>`:'<p>Registra cómo dormiste y cómo te sentiste hoy.</p>'}${action(journal?'Ver cuestionario':'Responder','journal','','primary')}</section>`;
 }
 function trainingStrip() {
  return `<section class="card"><h2>Entrenamiento</h2><p>¿Qué día vas a entrenar?</p><div class="training-strip">
