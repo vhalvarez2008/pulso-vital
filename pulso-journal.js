@@ -189,22 +189,69 @@ async function showSeriesVideos(index) {
    if(blob){const label=document.createElement('small');label.textContent=stampLabel(entry.at);slot.append(label);appendLocalMedia(slot,blob,'video');}
  }}catch{notify('No se pudo leer la grabación.');}
 }
+const novemberPhotoDates={source:'2026-11-28',target:'2026-11-29',december:'2026-12-06'};
 function progressPhotos() {
- return `<section class="card stack"><h2>Fotos de progreso</h2><p>Compara dos controles en la misma posición.</p><div class="fields">
- <label>Antes<input id="before-photo" type="date" value="${esc(photoBefore)}"></label>
- <label>Después<input id="after-photo" type="date" value="${esc(photoAfter)}"></label>
+ return `<section class="card stack compare-photos"><h2>Fotos de progreso</h2><p>Compara dos controles en la misma posición.</p><div class="fields">
+ <label>Antes<select id="before-photo"><option value="">Cargando fechas…</option></select></label>
+ <label>Después<select id="after-photo"><option value="">Cargando fechas…</option></select></label>
  <label>Posición<select id="compare-pose"><option value="all">Todas</option>${poses.map((name,i)=>`<option value="${i}" ${photoPose===String(i)?'selected':''}>${name}</option>`).join('')}</select></label></div>
+ <div data-photo-date-review></div>
  <div id="photo-pairs" class="stack"></div></section>`;
+}
+function storedPoseDates(keys) {
+ const dates=new Map();
+ for(const key of keys) {
+   const match=/^(\d{4}-\d{2}-\d{2}):([0-3])$/.exec(String(key));
+   if(!match) continue;
+   const positions=dates.get(match[1])||new Set();
+   positions.add(Number(match[2]));
+   dates.set(match[1],positions);
+ }
+ return dates;
+}
+function photoDateReview(dates) {
+ const {source,target,december}=novemberPhotoDates;
+ const existing=dates.get(source);
+ const canMove=existing&&[...existing].some(index=>!dates.get(target)?.has(index));
+ const count=dates.get(december)?.size||0;
+ return `<details class="empty"${canMove?' open':''}><summary>Revisar fechas guardadas</summary>
+   <p>${count?`El domingo 6 de diciembre tiene ${count} de ${poses.length} posiciones guardadas en esta ficha.`:'No se encontraron fotos corporales con fecha domingo 6 de diciembre en esta ficha y en este navegador. Revisa las fechas disponibles arriba por si quedaron registradas otro día.'}</p>
+   ${canMove?action('Mover fotos del 28 al 29 de noviembre','correct-november-photos','','primary'):''}
+   ${existing&&!canMove?'<p>Las posiciones del 28 ya tienen fotos guardadas el 29. Se conservan ambas fechas para evitar sobrescribir fotos.</p>':''}</details>`;
+}
+async function correctNovemberPhotos(button) {
+ if(button.disabled) return;
+ const {source,target}=novemberPhotoDates,scope=storageKey;
+ button.disabled=true;
+ try {
+   const moved=await moveSundayPhotos([{from:source,to:target}]);
+   if(scope!==storageKey)return;
+   if(photoBefore===source)photoBefore=target;
+   if(photoAfter===source)photoAfter=target;
+   render();
+   notify(moved?`Fotos movidas al domingo 29 de noviembre (${moved}).`:'Las fotos disponibles del 29 ya se conservaron.');
+ } catch {
+   button.disabled=false;
+   notify('No se pudieron cambiar las fechas. Vuelve a intentar.');
+ }
 }
 async function loadPhotoPairs(version) {
  const mount=document.getElementById('photo-pairs');
  if(!mount)return;
  const keys=await photoTransaction('readonly',store=>store.getAllKeys());
  if(version!==renderVersion)return;
- const dates=[...new Set(keys.filter(key=>/^\d{4}-\d{2}-\d{2}:[0-3]$/.test(key)).map(key=>key.slice(0,10)))].sort();
- const before=photoBefore||dates.at(-2)||'',after=photoAfter||dates.at(-1)||'';
- document.getElementById('before-photo').value=before;
- document.getElementById('after-photo').value=after;
+ const stored=storedPoseDates(keys);
+ const dates=[...stored.keys()].sort();
+ const before=stored.has(photoBefore)?photoBefore:dates.at(-2)||'',after=stored.has(photoAfter)?photoAfter:dates.at(-1)||'';
+ const options=dates.map(date=>`<option value="${date}">${esc(programmeDateLabel(date))} · ${stored.get(date).size}/${poses.length} fotos</option>`).join('');
+ for(const [id,date] of [['before-photo',before],['after-photo',after]]){
+   const input=document.getElementById(id);
+   input.innerHTML='<option value="">Selecciona una fecha</option>'+options;
+   input.value=date;
+   input.disabled=!dates.length;
+ }
+ main.querySelector('[data-photo-date-review]').innerHTML=photoDateReview(stored);
+ if(!dates.length){mount.textContent='Todavía no hay fotos corporales guardadas en esta ficha.';return;}
  for(const [index,name] of poses.entries()) {
    if(photoPose!=='all'&&photoPose!==String(index))continue;
    const row=document.createElement('section');row.className='empty';
@@ -212,10 +259,10 @@ async function loadPhotoPairs(version) {
    mount.append(row);
    const slots=row.querySelectorAll('.fields > div');
    for(const [i,date] of [before,after].entries()){
-     const blob=date?await photoTransaction('readonly',store=>store.get(date+':'+index)):null;
+     const blob=stored.get(date)?.has(index)?await photoTransaction('readonly',store=>store.get(date+':'+index)):null;
      if(version!==renderVersion)return;
      if(blob)appendLocalMedia(slots[i],blob,'img',name);
-     else slots[i].append(' · Sin foto');
+     else slots[i].append(date?' · Sin foto de esta posición':' · Selecciona una fecha');
    }
  }
 }
@@ -257,9 +304,12 @@ function todayWeight(record) {
  return `<section class="card ui-card accent-purple"><div class="row between"><h2>Peso en ayunas</h2>${record.weight==null?action('Tomar foto','camera-open','weight','primary'):action('Ver','daily-view','weight')}</div>
  <strong class="stat">${record.weight==null?'—':format(record.weight)+' kg'}</strong>${record.weight!=null?`<p>${esc(stampLabel(record.weightAt))}</p>`:action('Ingresar peso manualmente','weight-manual')}</section>`;
 }
-function todayMealEvidence(record,name) {
+function mealEvidenceTime(record,name) {
  const timestamp=record.mealPhotos?.[name]||record.entries?.[name]?.at;
- return `<div class="row between journal-row"><small>${timestamp?esc(stampLabel(timestamp)):''}</small>${record.mealPhotos?.[name]?action('Ver','daily-view',name):action('Tomar foto','daily-retake',name,'primary')}</div>`;
+ return timestamp?`<small class="meal-record-time">${esc(stampLabel(timestamp))}</small>`:'';
+}
+function todayMealEvidence(record,name) {
+ return record.mealPhotos?.[name]?action('Ver foto','daily-view',name):action('Tomar foto','daily-retake',name,'primary');
 }
 function todayTrainingAndJournal(record) {
  const journal=record.journal;
