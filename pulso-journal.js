@@ -165,27 +165,46 @@ async function loadChatAudio(version) {
  }
 }
 async function beginChatAudio() {
- cancelVoiceCapture();
- if(!client||!window.MediaRecorder) return notify('Este navegador no permite grabar audio.');
- const id=client.id,who=account;
- openDialog(`<section class="stack"><h2>Nota de voz</h2><p data-voice-status>Permite el micrófono para grabar.</p>${action('Cancelar','close')}</section>`);
- const session={id,who};voiceCapture=session;
+ if(voiceCapture) return;
+ if(!client||!window.MediaRecorder||!navigator.mediaDevices?.getUserMedia) return notify('Este navegador no permite grabar audio.');
+ const session={id:client.id,who:account,scope:storageKey};
+ voiceCapture=session;
+ openDialog(`<section class="stack"><h2>Nota de voz</h2><p data-voice-status role="status">Abriendo el micrófono…</p><button type="button" class="primary" data-action="chat-send-audio" disabled>Enviar audio</button></section>`);
+ const status=dialog.querySelector('[data-voice-status]');
+ const button=dialog.querySelector('[data-action="chat-send-audio"]');
  try {
    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
-   if(voiceCapture!==session||account!==who||!dialog.open){stream.getTracks().forEach(track=>track.stop());return;}
+   if(voiceCapture!==session||account!==session.who||!dialog.open){stream.getTracks().forEach(track=>track.stop());return;}
    session.stream=stream;
-   const recorder=new MediaRecorder(stream),chunks=[];session.recorder=recorder;
-   recorder.ondataavailable=event=>{if(event.data.size) chunks.push(event.data);};
+   const recorder=new MediaRecorder(stream),chunks=[];
+   session.recorder=recorder;
+   session.status=status;
+   session.button=button;
+   recorder.ondataavailable=event=>{if(event.data.size)chunks.push(event.data);};
    recorder.onstop=()=>{
-     stream.getTracks().forEach(track=>track.stop());clearTimeout(session.timer);
+     stream.getTracks().forEach(track=>track.stop());
+     clearTimeout(session.timer);
      if(voiceCapture!==session||!dialog.open)return;
      session.blob=new Blob(chunks,{type:recorder.mimeType});
-     session.preview=URL.createObjectURL(session.blob);
-     openDialog(`<section class="stack"><h2>Revisar audio</h2><audio controls src="${session.preview}"></audio><div class="row">${action('Enviar audio','chat-audio-save','','primary')}${action('Repetir','chat-record')}${action('Cancelar','close')}</div></section>`);
+     if(!session.blob.size){
+       cancelVoiceCapture();dialog.close();notify('No se captó audio. Toca el micrófono para grabar.');
+       return;
+     }
+     if(session.sendRequested) void saveChatAudio(session);
+     else {status.textContent='Grabación lista para enviar.';button.disabled=false;}
    };
-   recorder.start();session.timer=setTimeout(()=>{if(recorder.state==='recording')recorder.stop();},120000);
-   openDialog(`<section class="stack"><h2>Grabando audio</h2>${action('Detener y revisar','chat-record-stop','','primary')}${action('Cancelar','close')}</section>`);
- } catch {cancelVoiceCapture();notify('No se pudo abrir el micrófono.');}
+   recorder.onerror=()=>{
+     if(voiceCapture!==session)return;
+     cancelVoiceCapture();dialog.close();notify('No se pudo grabar el audio.');
+   };
+   recorder.start();
+   session.timer=setTimeout(()=>{if(recorder.state==='recording')recorder.stop();},120000);
+   status.textContent='● Grabando audio…';
+   button.disabled=false;
+ } catch {
+   if(voiceCapture!==session)return;
+   cancelVoiceCapture();dialog.close();notify('No se pudo abrir el micrófono.');
+ }
 }
 function cancelVoiceCapture() {
  const session=voiceCapture;voiceCapture=undefined;
@@ -193,19 +212,37 @@ function cancelVoiceCapture() {
  clearTimeout(session.timer);
  if(session.recorder?.state==='recording')session.recorder.stop();
  session.stream?.getTracks().forEach(track=>track.stop());
- if(session.preview) URL.revokeObjectURL(session.preview);
 }
-async function saveChatAudio() {
+function sendChatAudio() {
  const session=voiceCapture;
- if(!session?.blob?.size||session.saving||session.id!==client?.id)return;
+ if(!session?.recorder||session.button.disabled)return;
+ session.sendRequested=true;
+ session.button.disabled=true;
+ session.status.textContent='Enviando audio…';
+ if(session.recorder.state==='recording')session.recorder.stop();
+ else if(session.blob)void saveChatAudio(session);
+}
+async function saveChatAudio(session) {
+ if(voiceCapture!==session||!session.blob?.size||session.saving||session.id!==client?.id)return;
  session.saving=true;
+ const id=crypto.randomUUID(),key='chat:'+id;
+ let pending=false;
  try {
-   const id=crypto.randomUUID();
-   await photoTransaction('readwrite',store=>store.put(session.blob,'chat:'+id));
-   if(voiceCapture!==session||account!==session.who)return;
-   if(saveChatMessage({id},session.id)){cancelVoiceCapture();dialog.close();render();}
-   else session.saving=false;
- } catch {session.saving=false;notify('No se pudo guardar el audio.');}
+   await photoTransaction('readwrite',store=>store.add(session.blob,key));
+   pending=true;
+   if(voiceCapture!==session||account!==session.who||storageKey!==session.scope)return;
+   if(!saveChatMessage({id},session.id))throw Error('chat storage');
+   pending=false;
+   cancelVoiceCapture();dialog.close();render();
+ } catch {
+   if(voiceCapture===session){
+     session.status.textContent='No se pudo enviar. Toca Enviar audio para intentar otra vez.';
+     session.button.disabled=false;
+   }
+ } finally {
+   if(pending&&storageKey===session.scope)await photoTransaction('readwrite',store=>store.delete(key)).catch(()=>{});
+   session.saving=false;
+ }
 }
 function beginSeriesVideo() {
  const session=cameraSession;
