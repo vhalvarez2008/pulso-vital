@@ -5,8 +5,8 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f6f7f2",
-  "theme_color": "#244f40",
+  "background_color": "#12532c",
+  "theme_color": "#12532c",
   "lang": "es",
   "icons": [
     {"src":"pulso-192.png","sizes":"192x192","type":"image/png"},

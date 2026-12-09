@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#f6f7f2">
+<meta name="theme-color" content="#12532c">
 <title>Pulso Vital</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./pulso-192.png">
@@ -287,7 +287,7 @@ small{font-size:.9rem}
 </style>
 <script src="./jspdf.umd.min.js" defer></script>
 <script src="./programme-pdf.js" defer></script>
-<script src="./pulso-journal.js?v=88"></script>
+<script src="./pulso-journal.js?v=89"></script>
 <style>
 @media(max-width:760px){.mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.mobile-nav .nav-label{font-size:clamp(.58rem,2.9vw,.77rem)}}
 .meal-action-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35rem;margin-top:.65rem}.meal-action-strip button{min-width:0;min-height:44px;padding:.4rem .28rem;font-size:clamp(.71rem,2.8vw,.86rem);line-height:1.15;white-space:normal}.meal-record-time{display:block;margin-top:.35rem}.strength-bars{list-style:none;padding:0}.strength-bars li{margin:.6rem 0}.strength-bars meter{display:block;width:100%;height:1.3rem}.training-strip{display:flex;gap:.55rem;overflow-x:auto;padding:.25rem 0}.training-strip button{flex:0 0 auto}.journal-row{margin:.7rem 0}.compare-photos .fields{grid-template-columns:repeat(2,minmax(0,1fr))}.compare-photos img{width:100%;height:auto}.series-row .measure-controls{grid-template-columns:auto minmax(0,1fr) auto}.series-row .measure-controls button{padding:.35rem .55rem}
@@ -297,19 +297,53 @@ dialog:has(.full-camera){position:fixed;inset:0;width:100%;max-width:none;height
 .camera-toolbar{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.45rem}.camera-toolbar h2{font-size:clamp(.95rem,4vw,1.3rem);text-align:center;overflow-wrap:anywhere}.camera-toolbar button{padding:.4rem}
 [data-camera-status][data-error=true]{color:#a51e2d}
 </style>
-<style>
-body{--pv-forest:#12532c;--pv-lime:#b1f65d;--pv-wash:#f3f5f3;--pv-border:#cfd8d0;--ink:#143c22;--green:#12532c;--line:#cfd8d0;background:#fff;color:var(--ink)}
-#app,#app main,header,.card,.login-layout,.login-card{background:#fff}
-.hero,.section-banner,.section-banner.tracking,.section-banner.profile,.section-banner.help,.section-banner.clients{background:#fff;color:var(--pv-forest);border:1px solid var(--pv-border);border-left:5px solid var(--pv-lime)}
-.hero p,.section-banner p{color:#355340}
-.hero button,.brand-mark,.intro-logo,.load-fill{background:var(--pv-lime);color:var(--pv-forest)}
-h1,h2,h3,.brand strong,.pose-card h3,.programme-fold>summary,#app .nav button,.mobile-nav button{color:var(--pv-forest)}
-.mobile-nav{background:#fff;border-top-color:var(--pv-border)}
-#app .nav button[aria-current=true],.mobile-nav button[aria-current=page],.programme-fold[open]>summary{background:var(--pv-lime);color:var(--pv-forest);border-color:var(--pv-lime)}
-.accent-blue,.accent-amber,.accent-purple{--accent:#5d9b61;--card-title:#12532c}
-.today-meal,.pose-card,.programme-fold>summary,.week-choice,.empty,.intake-card input,.intake-card select,.intake-card textarea{background:#f3f5f3;border-color:var(--pv-border)}
-[data-choice],.client-row,.tracking-exercises{--fold-bg:#edf4ed;--fold-ink:#12532c}
-progress,meter{accent-color:#218446}
+<style media="screen">
+:root{background:#12532c;color-scheme:dark}
+body{
+  --pv-forest:#12532c;--pv-lime:#a9de73;--pv-white:#12532c;
+  --pv-wash:#1c6038;--pv-border:#628c6e;
+  --ink:#f3f9ef;--green:#a9de73;--white:#12532c;--line:#628c6e;
+  --pv-muted:#cee5d0;--pv-control-ink:#14381e;
+  background:var(--pv-forest);color:var(--ink)
+}
+body:has(#login:not([hidden])),#intro,#app,#app main,header,.card,.login-layout,.login-card,.mobile-nav,dialog{
+  background:var(--pv-forest);color:var(--ink);border-color:var(--pv-border)
+}
+.hero,.section-banner,.section-banner.tracking,.section-banner.profile,.section-banner.help,.section-banner.clients{
+  background:var(--pv-forest);color:var(--ink);border:1px solid var(--pv-border);border-left:5px solid var(--pv-lime)
+}
+h1,h2,h3,h4,.brand strong,.ui-card h2,.ui-card .stat,.programme-card h2,.pose-card h3,.price-grid strong{color:var(--ink)}
+small,.muted,.hero p,.section-banner p,.client-context,.compare-photos small{color:var(--pv-muted)}
+a{color:#c5ef9c}
+body button,body [role=button],body .button-link,.login-card .password-field button,.login-card .primary,
+body .primary,.hero button,.guide-route button,.nav button[aria-current],.mobile-nav button[aria-current],
+.intake-number-field button{
+  background:var(--pv-lime);color:var(--pv-control-ink);border-color:var(--pv-lime)
+}
+.mobile-nav button[aria-current=page],.nav button[aria-current=true]{
+  background:#c2ed98;color:var(--pv-control-ink);border-color:#c2ed98;box-shadow:inset 0 -3px 0 #4e813c
+}
+body button:not(:disabled):hover,body button.primary:hover,body .button-link:hover{background:#c2ed98;border-color:#c2ed98;color:var(--pv-control-ink)}
+body button:disabled{opacity:.65}
+body :is(button,input,select,textarea,summary,a):focus-visible{outline:3px solid #d3f6b7;outline-offset:3px}
+.brand-mark,.intro-logo,.load-fill{background:var(--pv-lime);color:var(--pv-forest)}
+.today-meal,.pose-card,.week-choice,.empty,.intake-food-grid label,.trial-choices label,.guide-topic,.chart-key,.trend-summary,
+.programme-fold>summary,.programme-fold[open]>summary,.client-row,.tracking-exercises,.price-grid .empty{
+  background:var(--pv-wash);color:var(--ink);border-color:var(--pv-border)
+}
+.card .programme-fold,.ui-card,.programme-card{border-color:var(--pv-border)}
+.ui-card,.programme-card,.intake-card{border-top-color:var(--pv-lime)}
+.programme-fold[open]>summary{box-shadow:inset 4px 0 var(--pv-lime)}
+body :is(input:not([type=checkbox]):not([type=radio]),select,textarea),
+body .identity-fields :is(input:not([type=checkbox]):not([type=radio]),select,textarea),
+body .identity-fields [data-intake-field="height"] input,
+body .identity-fields [data-intake-field="weightUnit"] select{
+  background:var(--pv-wash);color:var(--ink);border-color:var(--pv-border);box-shadow:none
+}
+body input::placeholder,body textarea::placeholder,body .identity-fields [data-intake-field="height"] input::placeholder{color:var(--pv-muted)}
+.pill,.trial-card>.pill,.rest-clock,.meal-state[data-state]{background:#a9de73;color:var(--pv-control-ink)}
+.meal-state[data-state=pending],.meal-state[data-state=empty],.meal-state[data-state=skipped]{background:#315f3f;color:var(--ink)}
+progress,meter{accent-color:var(--pv-lime)}
 #photo-compare,#body-photo-controls{scroll-margin-top:6rem}
 </style>
 </head>
