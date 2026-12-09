@@ -191,7 +191,7 @@ async function showSeriesVideos(index) {
 }
 const novemberPhotoDates={source:'2026-11-28',target:'2026-11-29',december:'2026-12-06'};
 function progressPhotos() {
- return `<section class="card stack compare-photos"><h2>Fotos de progreso</h2><p>Compara dos controles en la misma posición.</p><div class="fields">
+ return `<section id="photo-compare" class="card stack compare-photos"><h2>Fotos de progreso</h2><p>Compara dos controles en la misma posición.</p><div class="fields">
  <label>Antes<select id="before-photo"><option value="">Cargando fechas…</option></select></label>
  <label>Después<select id="after-photo"><option value="">Cargando fechas…</option></select></label>
  <label>Posición<select id="compare-pose"><option value="all">Todas</option>${poses.map((name,i)=>`<option value="${i}" ${photoPose===String(i)?'selected':''}>${name}</option>`).join('')}</select></label></div>
@@ -213,9 +213,16 @@ function photoDateReview(dates) {
  const {source,target,december}=novemberPhotoDates;
  const existing=dates.get(source);
  const canMove=existing&&[...existing].some(index=>!dates.get(target)?.has(index));
- const count=dates.get(december)?.size||0;
+ const decemberPositions=dates.get(december);
+ const count=decemberPositions?.size||0;
+ const missing=poses.filter((_,i)=>!decemberPositions?.has(i));
+ const recovery=count&&!decemberPositions.has(0)?action('Subir foto de frente del 6 de diciembre','upload-december-front'):'';
+ const review=count?action('Comparar con el 6 de diciembre','review-december-photos'):'';
+
  return `<details class="empty"${canMove?' open':''}><summary>Revisar fechas guardadas</summary>
    <p>${count?`El domingo 6 de diciembre tiene ${count} de ${poses.length} posiciones guardadas en esta ficha.`:'No se encontraron fotos corporales con fecha domingo 6 de diciembre en esta ficha y en este navegador. Revisa las fechas disponibles arriba por si quedaron registradas otro día.'}</p>
+   ${count&&missing.length?`<p>Faltan estas posiciones el 6 de diciembre: ${esc(missing.join(', '))}.</p>`:''}
+   <div class="row">${review}${recovery}</div>
    ${canMove?action('Mover fotos del 28 al 29 de noviembre','correct-november-photos','','primary'):''}
    ${existing&&!canMove?'<p>Las posiciones del 28 ya tienen fotos guardadas el 29. Se conservan ambas fechas para evitar sobrescribir fotos.</p>':''}</details>`;
 }
@@ -242,6 +249,8 @@ async function loadPhotoPairs(version) {
  if(version!==renderVersion)return;
  const stored=storedPoseDates(keys);
  const dates=[...stored.keys()].sort();
+ const latestLabel=document.querySelector('[data-latest-body-photo]');
+ if(latestLabel) latestLabel.textContent=dates.length?'Última fecha guardada · '+programmeDateLabel(dates.at(-1)):'Todavía no hay fotos corporales guardadas.';
  const before=stored.has(photoBefore)?photoBefore:dates.at(-2)||'',after=stored.has(photoAfter)?photoAfter:dates.at(-1)||'';
  const options=dates.map(date=>`<option value="${date}">${esc(programmeDateLabel(date))} · ${stored.get(date).size}/${poses.length} fotos</option>`).join('');
  for(const [id,date] of [['before-photo',before],['after-photo',after]]){
@@ -255,14 +264,17 @@ async function loadPhotoPairs(version) {
  for(const [index,name] of poses.entries()) {
    if(photoPose!=='all'&&photoPose!==String(index))continue;
    const row=document.createElement('section');row.className='empty';
-   row.innerHTML=`<h3>${name}</h3><div class="fields"><div><strong>Antes</strong></div><div><strong>Después</strong></div></div>`;
+   row.innerHTML=`<h3>${name}</h3><div class="fields"><div><strong>Antes</strong>${before?`<small>${esc(programmeDateLabel(before))}</small>`:''}</div><div><strong>Después</strong>${after?`<small>${esc(programmeDateLabel(after))}</small>`:''}</div></div>`;
    mount.append(row);
    const slots=row.querySelectorAll('.fields > div');
    for(const [i,date] of [before,after].entries()){
      const blob=stored.get(date)?.has(index)?await photoTransaction('readonly',store=>store.get(date+':'+index)):null;
      if(version!==renderVersion)return;
      if(blob)appendLocalMedia(slots[i],blob,'img',name);
-     else slots[i].append(date?' · Sin foto de esta posición':' · Selecciona una fecha');
+     else {
+       const latest=dates.findLast(key=>stored.get(key).has(index));
+       slots[i].append(date?' · Sin foto de esta posición'+(latest?' · Última guardada: '+programmeDateLabel(latest):''):' · Selecciona una fecha');
+     }
    }
  }
 }

@@ -287,7 +287,7 @@ small{font-size:.9rem}
 </style>
 <script src="./jspdf.umd.min.js" defer></script>
 <script src="./programme-pdf.js" defer></script>
-<script src="./pulso-journal.js?v=87"></script>
+<script src="./pulso-journal.js?v=88"></script>
 <style>
 @media(max-width:760px){.mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.mobile-nav .nav-label{font-size:clamp(.58rem,2.9vw,.77rem)}}
 .meal-action-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35rem;margin-top:.65rem}.meal-action-strip button{min-width:0;min-height:44px;padding:.4rem .28rem;font-size:clamp(.71rem,2.8vw,.86rem);line-height:1.15;white-space:normal}.meal-record-time{display:block;margin-top:.35rem}.strength-bars{list-style:none;padding:0}.strength-bars li{margin:.6rem 0}.strength-bars meter{display:block;width:100%;height:1.3rem}.training-strip{display:flex;gap:.55rem;overflow-x:auto;padding:.25rem 0}.training-strip button{flex:0 0 auto}.journal-row{margin:.7rem 0}.compare-photos .fields{grid-template-columns:repeat(2,minmax(0,1fr))}.compare-photos img{width:100%;height:auto}.series-row .measure-controls{grid-template-columns:auto minmax(0,1fr) auto}.series-row .measure-controls button{padding:.35rem .55rem}
@@ -296,6 +296,21 @@ dialog:has(.full-camera){position:fixed;inset:0;width:100%;max-width:none;height
 .full-camera p{margin:0}.full-camera .camera-stage{height:100%;min-height:0;aspect-ratio:auto}.full-camera video{width:100%;height:100%;object-fit:contain}
 .camera-toolbar{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.45rem}.camera-toolbar h2{font-size:clamp(.95rem,4vw,1.3rem);text-align:center;overflow-wrap:anywhere}.camera-toolbar button{padding:.4rem}
 [data-camera-status][data-error=true]{color:#a51e2d}
+</style>
+<style>
+body{--pv-forest:#12532c;--pv-lime:#b1f65d;--pv-wash:#f3f5f3;--pv-border:#cfd8d0;--ink:#143c22;--green:#12532c;--line:#cfd8d0;background:#fff;color:var(--ink)}
+#app,#app main,header,.card,.login-layout,.login-card{background:#fff}
+.hero,.section-banner,.section-banner.tracking,.section-banner.profile,.section-banner.help,.section-banner.clients{background:#fff;color:var(--pv-forest);border:1px solid var(--pv-border);border-left:5px solid var(--pv-lime)}
+.hero p,.section-banner p{color:#355340}
+.hero button,.brand-mark,.intro-logo,.load-fill{background:var(--pv-lime);color:var(--pv-forest)}
+h1,h2,h3,.brand strong,.pose-card h3,.programme-fold>summary,#app .nav button,.mobile-nav button{color:var(--pv-forest)}
+.mobile-nav{background:#fff;border-top-color:var(--pv-border)}
+#app .nav button[aria-current=true],.mobile-nav button[aria-current=page],.programme-fold[open]>summary{background:var(--pv-lime);color:var(--pv-forest);border-color:var(--pv-lime)}
+.accent-blue,.accent-amber,.accent-purple{--accent:#5d9b61;--card-title:#12532c}
+.today-meal,.pose-card,.programme-fold>summary,.week-choice,.empty,.intake-card input,.intake-card select,.intake-card textarea{background:#f3f5f3;border-color:var(--pv-border)}
+[data-choice],.client-row,.tracking-exercises{--fold-bg:#edf4ed;--fold-ink:#12532c}
+progress,meter{accent-color:#218446}
+#photo-compare,#body-photo-controls{scroll-margin-top:6rem}
 </style>
 </head>
 <body>
@@ -455,7 +470,6 @@ let page = sections.includes(requestedPage) ? requestedPage : seriesImportDraft?
 let clientFilter = '';
 const requestedDate = params.get('fecha');
 let selected = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate || '') && !isNaN(parseDate(requestedDate)) ? requestedDate : dateKey();
-let comparison = '';
 let reportRange='week';
 let progressPhotoDate='';
 let progressMetric=0;
@@ -1213,9 +1227,9 @@ function progress() {
   }).join('')}</div></section>
   ${sundayMoveProposal().length?`<section class="card stack"><h2>Corregir fechas del control</h2>${action('Revisar y mover los registros al domingo','sunday-control-review','','primary')}</section>`:''}
   ${bodyMeasuresForm()}
-  <section class="card ui-card accent-blue"><h2>Fotos de cuerpo completo</h2><p class="muted">Control cada domingo · ${esc(programmeDateLabel(nextBodySunday()))}. Conserva el mismo lugar, luz y encuadre.</p>
+  <section class="card ui-card" id="body-photo-controls"><h2>Fotos de cuerpo completo</h2><p class="muted" data-latest-body-photo></p><p class="muted">Próximo control semanal · ${esc(programmeDateLabel(nextBodySunday()))}. Conserva el mismo lugar, luz y encuadre.</p>
   <label class="compact">Fecha de las fotos nuevas<input id="progress-photo-date" type="date" min="1900-01-01" max="${dateKey()}" value="${esc(progressPhotoDate||dateKey())}"></label>
-  <label class="compact">Comparar con<input type="date" id="comparison" value="${esc(comparison)}"></label>
+  <a href="#photo-compare">Comparar fotos de dos fechas</a>
   <div class="photos photo-gallery">${poses.map((pose,index)=>`<div class="empty pose-card"><h3>${pose}</h3><div id="photo-${index}" class="stack"></div>${action('📷 Tomar foto','camera-open',index,'primary')}<label>Subir foto<input data-pose="${index}" type="file" accept="image/*"></label></div>`).join('')}</div></section>`;
 }
 function dictationField(label, control) {
@@ -2502,7 +2516,6 @@ function openClientPlan(id) {
     if(videoTimer) clearInterval(videoTimer);
     videoTimer=undefined;
     selected=dateKey();
-    comparison='';
     progressPhotoDate='';
   }
   client=person;
@@ -3483,8 +3496,7 @@ async function loadPhotos(version) {
   const latest=latestPosePhotoKeys(keys);
   await Promise.all(poses.map(async (pose,index)=>{
     const latestKey=latest[index];
-    const comparisonKey=comparison?comparison+':'+index:'';
-    const dates=[...new Set([latestKey,comparisonKey].filter(Boolean))];
+    const dates=[...new Set([latestKey].filter(Boolean))];
     const images=await Promise.all(dates.map(key=>photoTransaction('readonly',store=>store.get(key))));
     if(version!==renderVersion) return;
     const slot=document.querySelector('#photo-'+index);
@@ -3591,7 +3603,6 @@ document.addEventListener('change',async event=>{
     enrollmentFilter=el.value;
     document.querySelector('#client-results').innerHTML=clientRows();
   }
-  if(el.id==='comparison') {comparison=el.value;render();}
   if(el.id==='menu'||el.dataset.menuDate) {state.week[el.dataset.menuDate || selected]=el.value;update('Menú actualizado.');}
   if(el.matches('[data-food-pick], [data-name]')) {
     const row=el.closest('.food');
@@ -3719,8 +3730,7 @@ document.addEventListener('submit',event=>{
       state.profile={name};
       state.intakePrefill=body;
       selected=dateKey();
-      comparison='';
-      page='Ficha';
+        page='Ficha';
       history.replaceState(null,'',clientLink(item.id,'Ficha'));
       update('Ficha de '+name+' creada.');
       window.scrollTo(0,0);
@@ -4473,6 +4483,13 @@ document.addEventListener('click',async event=>{
     case 'start-training': startTrainingDay(arg);return;
     case 'daily-view': await showDailyEvidence(arg);return;
     case 'correct-november-photos': await correctNovemberPhotos(button);return;
+    case 'review-december-photos':
+      photoAfter=novemberPhotoDates.december;render();document.querySelector('#photo-compare')?.scrollIntoView();return;
+    case 'upload-december-front':
+      progressPhotoDate=novemberPhotoDates.december;
+      document.getElementById('progress-photo-date').value=progressPhotoDate;
+      document.querySelector('#body-photo-controls')?.scrollIntoView();
+      document.querySelector('input[data-pose="0"]')?.click();return;
     case 'daily-retake': await openCamera(arg==='weight'?'weight':'meal:'+arg);return;
     case 'camera-save-meal': await saveMealCamera();return;
     case 'series-video': if(routineAt(Number(arg))) await openCamera('series:'+arg,'environment',trainingDate(Number(arg)));return;
