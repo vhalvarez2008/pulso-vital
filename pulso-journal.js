@@ -66,6 +66,7 @@ function startTrainingDay(raw='') {
    const weekday=(parseDate(selected).getDay()+6)%7;
    trainingDayFilter=routineGroups().some(group=>group.day===weekday)?weekday:null;
  }
+ if(page!=='Rutina') returnSection.Rutina=page;
  page='Rutina';render();
  if(trainingDayFilter!==null){const panel=main.querySelector('.training-day[data-session="'+trainingDayFilter+'"]');if(panel)panel.open=true;}
  window.scrollTo(0,0);
@@ -217,14 +218,48 @@ function photoDateReview(dates) {
  const count=decemberPositions?.size||0;
  const missing=poses.filter((_,i)=>!decemberPositions?.has(i));
  const recovery=count&&!decemberPositions.has(0)?action('Subir foto de frente del 6 de diciembre','upload-december-front'):'';
+ const find=!decemberPositions?.has(0)&&dates.size?action('Buscar entre mis fotos de frente','find-december-front'):'';
  const review=count?action('Comparar con el 6 de diciembre','review-december-photos'):'';
 
  return `<details class="empty"${canMove?' open':''}><summary>Revisar fechas guardadas</summary>
    <p>${count?`El domingo 6 de diciembre tiene ${count} de ${poses.length} posiciones guardadas en esta ficha.`:'No se encontraron fotos corporales con fecha domingo 6 de diciembre en esta ficha y en este navegador. Revisa las fechas disponibles arriba por si quedaron registradas otro día.'}</p>
    ${count&&missing.length?`<p>Faltan estas posiciones el 6 de diciembre: ${esc(missing.join(', '))}.</p>`:''}
-   <div class="row">${review}${recovery}</div>
+   <div class="row">${review}${find}${recovery}</div>
    ${canMove?action('Mover fotos del 28 al 29 de noviembre','correct-november-photos','','primary'):''}
    ${existing&&!canMove?'<p>Las posiciones del 28 ya tienen fotos guardadas el 29. Se conservan ambas fechas para evitar sobrescribir fotos.</p>':''}</details>`;
+}
+async function findDecemberFront() {
+ const scope=storageKey;
+ openDialog(`<section class="stack"><h2>Fotos de frente guardadas</h2><p>Si reconoces la foto que tomaste el 6 de diciembre, puedes copiarla a esa fecha.</p><div data-front-candidates class="stack">Buscando fotos…</div>${action('Cerrar','close')}</section>`);
+ const mount=dialog.querySelector('[data-front-candidates]');
+ try {
+   const keys=await photoTransaction('readonly',store=>store.getAllKeys());
+   if(scope!==storageKey||!dialog.open||!mount.isConnected)return;
+   const dates=[...storedPoseDates(keys)].filter(([,positions])=>positions.has(0)).map(([date])=>date).sort().reverse();
+   mount.textContent=dates.length?'':'No hay fotos de frente en esta ficha. Puedes buscar la original en la galería del teléfono.';
+   for(const date of dates){
+     const blob=await photoTransaction('readonly',store=>store.get(date+':0'));
+     if(scope!==storageKey||!dialog.open||!mount.isConnected)return;
+     if(!blob)continue;
+     const row=document.createElement('section');row.className='empty stack';
+     row.innerHTML=`<h3>${esc(programmeDateLabel(date))}</h3><div data-candidate-photo></div>${action('Copiar al 6 de diciembre','copy-december-front',date)}`;
+     appendLocalMedia(row.querySelector('[data-candidate-photo]'),blob,'img','Foto de frente');
+     mount.append(row);
+   }
+ } catch {if(mount.isConnected)mount.textContent='No se pudieron consultar las fotos guardadas.';}
+}
+async function copyDecemberFront(date,button) {
+ const target=novemberPhotoDates.december;
+ if(button.disabled||date===target||!validBodyMeasureDate(date))return;
+ button.disabled=true;
+ try {
+   const source=await photoTransaction('readonly',store=>store.get(date+':0'));
+   if(!source){notify('Ya no se encontró esa foto.');return;}
+   try {await photoTransaction('readwrite',store=>store.add(source,target+':0'));}
+   catch(error){if(error?.name==='ConstraintError'){notify('Ya hay una foto de frente en esa fecha.');return;}throw error;}
+   photoAfter=target;dialog.close();render();notify('Foto de frente copiada al 6 de diciembre.');
+ } catch {notify('No se pudo copiar la foto.');}
+ finally {button.disabled=false;}
 }
 async function correctNovemberPhotos(button) {
  if(button.disabled) return;
