@@ -287,7 +287,7 @@ small{font-size:.9rem}
 </style>
 <script src="./jspdf.umd.min.js" defer></script>
 <script src="./programme-pdf.js" defer></script>
-<script src="./pulso-journal.js?v=93"></script>
+<script src="./pulso-journal.js?v=94"></script>
 <style>
 @media(max-width:760px){.mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.mobile-nav .nav-label{font-size:clamp(.58rem,2.9vw,.77rem)}}
 .meal-action-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35rem;margin-top:.65rem}.meal-action-strip button{min-width:0;min-height:44px;padding:.4rem .28rem;font-size:clamp(.71rem,2.8vw,.86rem);line-height:1.15;white-space:normal}.meal-record-time{display:block;margin-top:.35rem}.strength-bars{list-style:none;padding:0}.strength-bars li{margin:.6rem 0}.strength-bars meter{display:block;width:100%;height:1.3rem}.training-strip{display:flex;gap:.55rem;overflow-x:auto;padding:.25rem 0}.training-strip button{flex:0 0 auto}.journal-row{margin:.7rem 0}.compare-photos .fields{grid-template-columns:repeat(2,minmax(0,1fr))}.compare-photos img{width:100%;height:auto}.series-row .measure-controls{grid-template-columns:auto minmax(0,1fr) auto}.series-row .measure-controls button{padding:.35rem .55rem}
@@ -377,6 +377,26 @@ body #app button.session-link,body #app button.session-link:hover{margin:0;paddi
 .meal-photo-confirm{display:flex;align-items:center;gap:.55rem}
 .meal-photo-option [data-meal-grams]:disabled{opacity:.55}
 #camera-meal [data-camera-status][data-error=true]{color:#ffd3d1}
+</style>
+<style media="screen">
+body #app .mobile-nav button[aria-current],body #app .mobile-nav button[aria-current]:hover{
+  display:grid;align-content:center;gap:.16rem;background:none;color:var(--ink);border:0;border-radius:0;box-shadow:none;
+  min-height:44px;padding:2px 0;
+}
+#app .mobile-nav .nav-icon{font-size:.93rem}
+#app .mobile-nav .nav-label{text-decoration:underline;text-underline-offset:.18em}
+body #app .mobile-nav button[aria-current=page]{color:var(--pv-lime);font-weight:800}
+.progress-trend{margin:1rem 0;padding:1rem .3rem;border-block:1px solid var(--pv-border)}
+body #app button.trend-report-link,body #app button.trend-report-link:hover{
+  padding:.25rem 0;border:0;border-radius:0;box-shadow:none;background:none;color:var(--pv-lime);text-decoration:underline;text-underline-offset:.18em
+}
+body #app .trend-filters :is(select,input){border:0;border-bottom:1px solid var(--pv-border);border-radius:0;background:transparent;padding-inline:.25rem}
+.trend-filters{margin-top:.8rem}
+svg.weight-chart{background:#f1f4ea;padding:.2rem;border-radius:0}
+.trend-legend{display:grid;gap:.35rem}
+.trend-legend .chart-key{background:none;border-radius:0;padding:0 .55rem;color:var(--ink);border-color:#b6dbb8}
+.trend-legend .reference{border-color:#d2baf1}
+.photo-missing-front{padding:.7rem;border-left:3px solid var(--pv-lime)}
 </style>
 </head>
 <body>
@@ -1125,13 +1145,13 @@ function trendLineChart(dates,series,metric,{scale,labels,showValues=false}={}) 
     return [{index,label}];
   });
   return `<svg viewBox="0 0 390 156" class="weight-chart" data-report-trend role="img" aria-label="Evolución de ${esc(metric.label.toLowerCase())}">
-    <line x1="57" y1="30" x2="57" y2="125" stroke="#b8cdbf" stroke-width="1"/>
-    <line x1="57" y1="125" x2="355" y2="125" stroke="#b8cdbf" stroke-width="1"/>
-    <text x="2" y="34" font-size="10">${format(high)} ${metric.unit}</text><text x="2" y="124" font-size="10">${format(low)} ${metric.unit}</text>
+    <line x1="57" y1="30" x2="57" y2="125" stroke="#557067" stroke-width="1"/>
+    <line x1="57" y1="125" x2="355" y2="125" stroke="#557067" stroke-width="1"/>
+    <text x="2" y="34" fill="#17372b" font-size="12">${format(high)} ${metric.unit}</text><text x="2" y="124" fill="#17372b" font-size="12">${format(low)} ${metric.unit}</text>
     ${series.map(({points,color,dashed})=>`<polyline points="${points.map(point=>x(point.index)+','+y(point.value)).join(' ')}" fill="none" stroke="${color}" stroke-width="2.8" ${dashed?'stroke-dasharray="5 4"':''}/>
       ${points.map(({key,index,value},pointIndex)=>`<circle cx="${x(index)}" cy="${y(value)}" r="${dates.length>28?2.4:3.7}" fill="${color}"><title>${esc(pretty(key))} · ${format(value)} ${metric.unit}</title></circle>
-      ${showValues&&(dates.length<=7||pointIndex===0||index-points[pointIndex-1].index>=4)?`<text x="${x(index)}" y="${y(value)-8}" text-anchor="middle" font-size="10">${format(value)}</text>`:''}`).join('')}`).join('')}
-    ${ticks.map(({index,label})=>`<text x="${x(index)}" y="146" text-anchor="middle" font-size="9">${esc(label)}</text>`).join('')}
+      ${showValues&&(dates.length<=7||pointIndex===0||index-points[pointIndex-1].index>=4)?`<text x="${x(index)}" y="${y(value)-8}" text-anchor="middle" fill="#17372b" font-size="12">${format(value)}</text>`:''}`).join('')}`).join('')}
+    ${ticks.map(({index,label})=>`<text x="${x(index)}" y="146" text-anchor="middle" fill="#17372b" font-size="11">${esc(label)}</text>`).join('')}
   </svg>`;
 }
 function trendReportSummary(dates,compare=[]) {
@@ -1270,12 +1290,12 @@ function progress() {
   const graph=progressChartData();
   const {dates,compare:reference,compareStart}=graph;
   const goals=state.reportGoals||{};
-  return `${sectionBanner('tracking','Mi progreso','Consulta tus registros y compara tus controles semanales.','Balanza, cinta métrica y cuaderno')}${periodReport()}<section class="card ui-card"><div class="row between"><h2>${esc(graph.title)}</h2>${action('Ver gráfico y descargar PDF','progress-chart-report')}</div>
-  <div class="fields"><label>Qué quieres ver<select id="progress-metric">${[weightTrend,...bodyMetrics].map(({label},index)=>`<option value="${index}" ${index===progressMetric?'selected':''}>${esc(label)}</option>`).join('')}</select></label><label>Período<select id="report-range">${Object.entries(ranges).map(([key,label])=>`<option value="${key}" ${key===reportRange?'selected':''}>${label}</option>`).join('')}</select></label>${dateField}
+  return `${sectionBanner('tracking','Mi progreso','Consulta tus registros y compara tus controles semanales.','Balanza, cinta métrica y cuaderno')}${periodReport()}<section class="progress-trend"><h2>${esc(graph.title)}</h2>${action('Ver gráfico y descargar PDF','progress-chart-report','','trend-report-link')}
+  <div class="fields trend-filters"><label>Qué quieres ver<select id="progress-metric">${[weightTrend,...bodyMetrics].map(({label},index)=>`<option value="${index}" ${index===progressMetric?'selected':''}>${esc(label)}</option>`).join('')}</select></label><label>Período<select id="report-range">${Object.entries(ranges).map(([key,label])=>`<option value="${key}" ${key===reportRange?'selected':''}>${label}</option>`).join('')}</select></label>${dateField}
   ${reference.length?`<label>Otra semana<input id="report-comparison" type="date" value="${esc(reportComparison||compareStart)}"></label>`:''}</div>
   ${graph.weekly?'<p class="muted">Se muestra el último control guardado de cada semana. Elige 4 semanas o más para ver la evolución.</p>':''}
   ${graph.chart}
-  <div class="row"><span class="pill chart-key">Período elegido · ${esc(graph.summary)}</span>${reference.length?`<span class="pill chart-key reference">Otra semana · ${esc(pretty(compareStart))} · ${esc(graph.referenceSummary)}</span>`:''}</div>
+  <div class="trend-legend"><span class="chart-key">Período elegido · ${esc(graph.summary)}</span>${reference.length?`<span class="chart-key reference">Otra semana · ${esc(pretty(compareStart))} · ${esc(graph.referenceSummary)}</span>`:''}</div>
   ${graph.detail?`<p class="trend-summary">${esc(graph.detail)}</p>`:''}
   </section>
   ${complianceSummary(dates)}${progressPhotos()}${strengthProgress(dates)}${dayReview(selected)}
@@ -4584,6 +4604,10 @@ document.addEventListener('click',async event=>{
     case 'choose-body-photo':
       if(poses[Number(arg)]) document.querySelector('input[data-pose="'+Number(arg)+'"]')?.click();return;
     case 'find-december-front': await findDecemberFront();return;
+    case 'show-december-photo-candidates': {
+      dialog.querySelectorAll('[data-other-photo-position]').forEach(item=>item.hidden=false);
+      button.hidden=true;return;
+    }
     case 'copy-december-front': await copyDecemberFront(arg,button);return;
     case 'review-december-photos':
       photoAfter=novemberPhotoDates.december;render();document.querySelector('#photo-compare')?.scrollIntoView();return;

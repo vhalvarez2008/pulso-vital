@@ -262,7 +262,7 @@ function progressPhotos() {
  <label>Antes<select id="before-photo"><option value="">Cargando fechas…</option></select></label>
  <label>Después<select id="after-photo"><option value="">Cargando fechas…</option></select></label>
  <label>Posición<select id="compare-pose"><option value="all">Todas</option>${poses.map((name,i)=>`<option value="${i}" ${photoPose===String(i)?'selected':''}>${name}</option>`).join('')}</select></label></div>
- <div data-photo-date-review></div>
+ <div data-missing-front></div><div data-photo-date-review></div>
  <div id="photo-pairs" class="stack"></div></section>`;
 }
 function storedPoseDates(keys) {
@@ -283,43 +283,56 @@ function photoDateReview(dates) {
  const decemberPositions=dates.get(december);
  const count=decemberPositions?.size||0;
  const missing=poses.filter((_,i)=>!decemberPositions?.has(i));
- const recovery=count&&!decemberPositions.has(0)?action('Subir foto de frente del 6 de diciembre','upload-december-front'):'';
- const find=!decemberPositions?.has(0)&&dates.size?action('Buscar entre mis fotos de frente','find-december-front'):'';
  const review=count?action('Comparar con el 6 de diciembre','review-december-photos'):'';
 
  return `<details class="empty"${canMove?' open':''}><summary>Revisar fechas guardadas</summary>
    <p>${count?`El domingo 6 de diciembre tiene ${count} de ${poses.length} posiciones guardadas en esta ficha.`:'No se encontraron fotos corporales con fecha domingo 6 de diciembre en esta ficha y en este navegador. Revisa las fechas disponibles arriba por si quedaron registradas otro día.'}</p>
    ${count&&missing.length?`<p>Faltan estas posiciones el 6 de diciembre: ${esc(missing.join(', '))}.</p>`:''}
-   <div class="row">${review}${find}${recovery}</div>
+   <div class="row">${review}</div>
    ${canMove?action('Mover fotos del 28 al 29 de noviembre','correct-november-photos','','primary'):''}
    ${existing&&!canMove?'<p>Las posiciones del 28 ya tienen fotos guardadas el 29. Se conservan ambas fechas para evitar sobrescribir fotos.</p>':''}</details>`;
 }
+function missingDecemberFront(dates) {
+ const {december}=novemberPhotoDates;
+ if(dates.get(december)?.has(0)) return '';
+ return `<div class="photo-missing-front"><strong>Falta la foto de frente del 6 de diciembre</strong>
+ <div class="row">${dates.size?action('Buscar foto guardada','find-december-front'):''}${action('Subir desde la galería','upload-december-front')}</div></div>`;
+}
 async function findDecemberFront() {
- const scope=storageKey;
- openDialog(`<section class="stack"><h2>Fotos de frente guardadas</h2><p>Si reconoces la foto que tomaste el 6 de diciembre, puedes copiarla a esa fecha.</p><div data-front-candidates class="stack">Buscando fotos…</div>${action('Cerrar','close')}</section>`);
+ const scope=storageKey,target=novemberPhotoDates.december;
+ openDialog(`<section class="stack"><h2>Buscar la foto de frente del 6 de diciembre</h2><p>Busca la foto de la camisa y el pantalón. También puedes ver las imágenes guardadas bajo otra posición.</p><div data-front-candidates class="stack">Buscando fotos…</div>${action('Cerrar','close')}</section>`);
  const mount=dialog.querySelector('[data-front-candidates]');
  try {
    const keys=await photoTransaction('readonly',store=>store.getAllKeys());
    if(scope!==storageKey||!dialog.open||!mount.isConnected)return;
-   const dates=[...storedPoseDates(keys)].filter(([,positions])=>positions.has(0)).map(([date])=>date).sort().reverse();
-   mount.textContent=dates.length?'':'No hay fotos de frente en esta ficha. Puedes buscar la original en la galería del teléfono.';
-   for(const date of dates){
-     const blob=await photoTransaction('readonly',store=>store.get(date+':0'));
+   const dates=[...storedPoseDates(keys)].sort(([a],[b])=>b.localeCompare(a));
+   const fronts=[],others=[];
+   for(const [date,positions] of dates){
+     for(const index of positions){
+       const key=date+':'+index;
+       if(key===target+':0')continue;
+       (index===0?fronts:others).push({date,index,key});
+     }
+   }
+   mount.innerHTML=`${fronts.length?'':'<p>No hay otras fotos guardadas como Frente.</p>'}${others.length?action('Ver las otras posiciones guardadas','show-december-photo-candidates'):''}`;
+   for(const {date,index,key} of [...fronts,...others]){
+     const blob=await photoTransaction('readonly',store=>store.get(key));
      if(scope!==storageKey||!dialog.open||!mount.isConnected)return;
      if(!blob)continue;
      const row=document.createElement('section');row.className='empty stack';
-     row.innerHTML=`<h3>${esc(programmeDateLabel(date))}</h3><div data-candidate-photo></div>${action('Copiar al 6 de diciembre','copy-december-front',date)}`;
-     appendLocalMedia(row.querySelector('[data-candidate-photo]'),blob,'img','Foto de frente');
+     if(index!==0){row.dataset.otherPhotoPosition='';row.hidden=!mount.querySelector('[data-action="show-december-photo-candidates"]').hidden;}
+     row.innerHTML=`<h3>${esc(programmeDateLabel(date))} · ${esc(poses[index])}</h3><div data-candidate-photo></div>${action('Usar como frente del 6','copy-december-front',key)}`;
+     appendLocalMedia(row.querySelector('[data-candidate-photo]'),blob,'img','Foto corporal');
      mount.append(row);
    }
  } catch {if(mount.isConnected)mount.textContent='No se pudieron consultar las fotos guardadas.';}
 }
-async function copyDecemberFront(date,button) {
+async function copyDecemberFront(key,button) {
  const target=novemberPhotoDates.december,scope=storageKey;
- if(button.disabled||date===target||!validBodyMeasureDate(date))return;
+ if(button.disabled||!/^\d{4}-\d{2}-\d{2}:[0-3]$/.test(key)||key===target+':0')return;
  button.disabled=true;
  try {
-   const source=await photoTransaction('readonly',store=>store.get(date+':0'));
+   const source=await photoTransaction('readonly',store=>store.get(key));
    if(scope!==storageKey||!dialog.open)return;
    if(!source){notify('Ya no se encontró esa foto.');return;}
    try {await photoTransaction('readwrite',store=>store.add(source,target+':0'));}
@@ -361,6 +374,7 @@ async function loadPhotoPairs(version) {
    input.value=date;
    input.disabled=!dates.length;
  }
+ main.querySelector('[data-missing-front]').innerHTML=missingDecemberFront(stored);
  main.querySelector('[data-photo-date-review]').innerHTML=photoDateReview(stored);
  if(!dates.length){mount.textContent='Todavía no hay fotos corporales guardadas en esta ficha.';return;}
  for(const [index,name] of poses.entries()) {
