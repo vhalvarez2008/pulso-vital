@@ -66,7 +66,9 @@ function startTrainingDay(raw='') {
    const weekday=(parseDate(selected).getDay()+6)%7;
    trainingDayFilter=routineGroups().some(group=>group.day===weekday)?weekday:null;
  }
- page='Rutina';render();window.scrollTo(0,0);
+ page='Rutina';render();
+ if(trainingDayFilter!==null){const panel=main.querySelector('.training-day[data-session="'+trainingDayFilter+'"]');if(panel)panel.open=true;}
+ window.scrollTo(0,0);
 }
 function quantityStep(key,label,value) {
  return `<div class="stack"><label>${label}</label><div class="measure-controls">
