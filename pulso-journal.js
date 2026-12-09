@@ -83,8 +83,10 @@ function chatPage() {
  <p class="muted">Conversación de este navegador. La mensajería entre dispositivos requiere conexión a un servidor.</p>
  <div id="chat-messages" class="stack">${chatMessages().map(item=>`<article class="empty"><small>${item.role==='admin'?'Coach':'Cliente'} · ${esc(stampLabel(item.at))}</small>
  ${item.text?`<p class="assessment-text">${esc(item.text)}</p>`:`<div data-chat-audio="${esc(item.id)}"></div>`}</article>`).join('')||'<p>Sin mensajes todavía.</p>'}</div>
- <form id="chat-text" class="stack"><label>Mensaje<textarea name="message" rows="2" required maxlength="2400"></textarea></label>
- <div class="row"><button class="primary">Enviar texto</button>${action('Grabar audio','chat-record')}</div></form></section>`;
+ <form id="chat-text" class="chat-composer">
+ <textarea name="message" aria-label="Mensaje" placeholder="Escribe un mensaje" rows="1" required maxlength="2400"></textarea>
+ <button type="button" class="chat-icon" data-action="chat-record" aria-label="Grabar audio" title="Grabar audio"><span aria-hidden="true">🎙︎</span></button>
+ <button type="submit" class="chat-icon" aria-label="Enviar mensaje" title="Enviar mensaje"><span aria-hidden="true">➤</span></button></form></section>`;
 }
 function saveChatMessage(item,id=client?.id) {
  if(!id||client?.id!==id) return false;
@@ -249,11 +251,12 @@ async function findDecemberFront() {
  } catch {if(mount.isConnected)mount.textContent='No se pudieron consultar las fotos guardadas.';}
 }
 async function copyDecemberFront(date,button) {
- const target=novemberPhotoDates.december;
+ const target=novemberPhotoDates.december,scope=storageKey;
  if(button.disabled||date===target||!validBodyMeasureDate(date))return;
  button.disabled=true;
  try {
    const source=await photoTransaction('readonly',store=>store.get(date+':0'));
+   if(scope!==storageKey||!dialog.open)return;
    if(!source){notify('Ya no se encontró esa foto.');return;}
    try {await photoTransaction('readwrite',store=>store.add(source,target+':0'));}
    catch(error){if(error?.name==='ConstraintError'){notify('Ya hay una foto de frente en esa fecha.');return;}throw error;}
