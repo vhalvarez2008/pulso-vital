@@ -423,8 +423,14 @@ function complianceSummary(dates,title='Cumplimiento',photoKeys=null) {
  }
  const counts=rows.slice(0,title==='Cumplimiento'?5:4);
  const tracked=counts.reduce((sum,row)=>sum+row[2],0),done=counts.reduce((sum,row)=>sum+row[1],0);
- return `<section class="card stack" ${details}><h2>${title}</h2><p class="muted">Seguimiento del período elegido${tracked?' · '+Math.round(done/tracked*100)+' % general':''}.</p>
- ${counts.map(([label,done,total],i)=>`<label>${label} · ${i===3&&!photoKeys?'Revisando fotos guardadas…':total?`${done}/${total} · ${Math.round(done/total*100)} %`:'Sin actividades previstas'}${total?`<progress value="${done}" max="${total}"></progress>`:''}</label>`).join('')}</section>`;
+ return `<section class="card stack compliance-card" ${details}><h2>${title}</h2>
+ <p class="compliance-overall">Cumplimiento del período${tracked?` · <strong>${Math.round(done/tracked*100)} %</strong>`:''}</p>
+ <dl class="compliance-list">${counts.map(([label,completed,total],i)=>{
+   const checking=i===3&&!photoKeys&&total>0;
+   return `<div class="compliance-item"><dt>${label}</dt>${checking||!total
+     ?`<dd class="compliance-empty">${checking?'Revisando fotos guardadas…':'Sin actividades previstas'}</dd>`
+     :`<dd class="compliance-count">${completed}/${total} · ${Math.round(completed/total*100)} %</dd><dd class="compliance-bar"><progress aria-label="${label}" value="${completed}" max="${total}"></progress></dd>`}</div>`;
+ }).join('')}</dl></section>`;
 }
 
 let dietTab='A';
