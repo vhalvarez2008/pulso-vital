@@ -287,7 +287,7 @@ small{font-size:.9rem}
 </style>
 <script src="./jspdf.umd.min.js" defer></script>
 <script src="./programme-pdf.js" defer></script>
-<script src="./pulso-journal.js?v=105"></script>
+<script src="./pulso-journal.js?v=106"></script>
 <style>
 @media(max-width:760px){.mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.mobile-nav .nav-label{font-size:clamp(.58rem,2.9vw,.77rem)}}
 .meal-action-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35rem;margin-top:.65rem}.meal-action-strip button{min-width:0;min-height:44px;padding:.4rem .28rem;font-size:clamp(.71rem,2.8vw,.86rem);line-height:1.15;white-space:normal}.meal-record-time{display:block;margin-top:.35rem}.strength-bars{list-style:none;padding:0}.strength-bars li{margin:.6rem 0}.strength-bars meter{display:block;width:100%;height:1.3rem}.training-strip{display:flex;gap:.55rem;overflow-x:auto;padding:.25rem 0}.training-strip button{flex:0 0 auto}.journal-row{margin:.7rem 0}.compare-photos .fields{grid-template-columns:repeat(2,minmax(0,1fr))}.compare-photos img{width:100%;height:auto}.series-row .measure-controls{grid-template-columns:auto minmax(0,1fr) auto}.series-row .measure-controls button{padding:.35rem .55rem}
@@ -1064,7 +1064,7 @@ const seriesExerciseAliases={
   'extension de cuadriceps':'extension de cuadriceps en maquina',
   'curl femoral sentado':'curl de isquiotibiales sentado','curl de isquiotibiales en maquina sentado':'curl de isquiotibiales sentado',
   'patada de gluteos en polea':'patada de gluteo en polea',
-  'press de banca':'press banca'
+  'press de banca':'press banca','apertura en polea':'aperturas en polea para abajo','curl de biceps':'curl de biceps con mancuernas','extension de triceps':'extension de triceps en polea','sentadillas hack':'sentadilla hack'
 };
 function seriesExerciseKey(name) {
   const key=String(name??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
@@ -1086,13 +1086,13 @@ function seriesHistory(date,index) {
       else if(slot===String(index)) other.push(entry);
     }
   }
-  return {matches,other,previous:matches.find(entry=>entry.date<date)};
+  return {matches,other,previous:matches.find(entry=>entry.date<date),reference:state.trainingReference?.[target]};
 }
 function previousSeriesDetails(previous) {
   return previous?`<section class="empty"><h4>Últimas series · ${esc(programmeDateLabel(previous.date))}</h4>${seriesSummary(previous.sets)}</section>`:'';
 }
 function workoutHistorySection(history,currentDate) {
-  const {previous,matches,other}=history;
+  const {previous,matches,other,reference}=history;
   const additional=matches.filter(entry=>entry!==previous);
   const entries=list=>list.map(entry=>`<section class="meal">
     <h4>${esc(entry.exercise)} · ${esc(programmeDateLabel(entry.date))}</h4>
@@ -1102,6 +1102,8 @@ function workoutHistorySection(history,currentDate) {
       ${previous.sets.some(set=>set.kind==='warm')?'':'<small>Sin calentamiento registrado en esa sesión.</small>'}
       ${seriesSummary(previous.sets)}
       ${action('Copiar para esta sesión','series-copy-previous','','primary')}`:
+      reference?`<p>Última carga dictada · ${esc(reference.name)}</p><p><strong>${seriesNumber.format(reference.weight)} ${reference.unit} · ${reference.reps} rep.</strong></p>
+      ${action('Añadir carga de referencia','series-copy-reference','','primary')}`:
       `<p>No hay series guardadas para este ejercicio antes del ${esc(programmeDateLabel(currentDate))}.</p>`}
     ${additional.length?`<details><summary>Ver otras fechas de este ejercicio (${additional.length})</summary>${entries(additional)}</details>`:''}
     ${other.length?`<details><summary>Ver ejercicios distintos anotados en esta posición (${other.length})</summary>${entries(other)}</details>`:''}
@@ -4846,6 +4848,18 @@ document.addEventListener('click',async event=>{
       break;
     case 'training-import':reviewSeriesImport();break;
     case 'training-sets':showTrainingSets(Number(arg));break;
+    case 'series-copy-reference': {
+      const form=button.closest('#training-sets');
+      if(!form)break;
+      const {reference}=seriesHistory(form.dataset.date,form.dataset.index);
+      if(!reference)break;
+      const rows=form.querySelector('#series-rows');
+      const row=[...rows.querySelectorAll('.series-row')].find(item=>item.querySelector('[name=kind]').value==='work'&&[...item.querySelectorAll('input')].every(input=>!input.value));
+      const markup=seriesRow({kind:'work',reps:reference.reps,weight:reference.weight,unit:reference.unit});
+      if(row)row.outerHTML=markup;
+      else rows.insertAdjacentHTML('beforeend',markup);
+      break;
+    }
     case 'series-copy-previous': {
       const form=button.closest('#training-sets');
       if(!form) break;

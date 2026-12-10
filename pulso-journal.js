@@ -159,7 +159,10 @@ function backupRecord(record) {
  const days=Object.fromEntries(Object.entries(record.days||{}).filter(([date,row])=>/^\d{4}-\d{2}-\d{2}$/.test(date)&&row&&typeof row==='object'&&!Array.isArray(row))
    .map(([date,row])=>[date,Object.fromEntries(backupDayFields.filter(key=>Object.hasOwn(row,key)).map(key=>[key,row[key]]))]));
  const week=Object.fromEntries(Object.entries(record.week||{}).filter(([date,value])=>/^\d{4}-\d{2}-\d{2}$/.test(date)&&['','A','B','C','D'].includes(value)));
- return {days,week};
+ const trainingReference=Object.fromEntries(Object.values(record.trainingReference||{}).filter(entry=>entry&&typeof entry.name==='string'&&entry.name.trim()&&
+   Number.isFinite(entry.weight)&&entry.weight>=0&&entry.weight<=9999&&Number.isInteger(entry.reps)&&entry.reps>0&&entry.reps<=999&&['kg','lb'].includes(entry.unit))
+   .map(({name,weight,reps,unit})=>[seriesExerciseKey(name),{name,weight,reps,unit}]));
+ return {days,week,trainingReference};
 }
 function showLocalBackup() {
  openDialog(`<section class="stack"><h2>Respaldo del historial</h2>
@@ -192,7 +195,7 @@ async function downloadLocalBackup(button) {
      if(blob?.size&&backupMediaTypes.test(blob.type))media.push({key,type:blob.type,data:await backupBlobData(blob)});
    }
    if(scope!==storageKey||!status.isConnected)return;
-   if(!media.length&&!Object.keys(record.days).length&&!Object.keys(record.week).length){
+   if(!media.length&&!Object.keys(record.days).length&&!Object.keys(record.week).length&&!Object.keys(record.trainingReference).length){
      status.textContent='No hay historial guardado en esta ficha para respaldar.';return;
    }
    const content=new Blob([JSON.stringify({format:'pulso-vital-history',version:1,name,created:stamp(),record,media})],{type:'application/json'});
@@ -235,11 +238,12 @@ async function restoreLocalBackup(file) {
      } catch {mediaErrors++;}
    }
    if(scope!==storageKey||!status.isConnected)return;
-   const before={days:state.days,week:state.week};
+   const before={days:state.days,week:state.week,trainingReference:state.trainingReference};
    state.days=mergeLocalRecord(undefined,state.days,record.days);
    state.week=mergeLocalRecord(undefined,state.week,record.week);
+   state.trainingReference=mergeLocalRecord(undefined,state.trainingReference||{},record.trainingReference);
    if(!save()){
-     state.days=before.days;state.week=before.week;
+     Object.assign(state,before);
      status.textContent='No se pudieron guardar los registros. Conserva el archivo para intentarlo de nuevo.';return;
    }
    render();
@@ -720,6 +724,9 @@ function recordedTrainingSets(date) {
 }
 function recentTrainingCard() {
  const dates=storedTrainingDates();
+ const references=Object.values(state.trainingReference||{});
+ if(!dates.length&&references.length)return `<section class="card stack"><h2>Cargas de referencia</h2><p>Últimas cargas dictadas. Abre el ejercicio y toca Registrar series y cargas para añadir su referencia a la sesión.</p>
+ <ul>${references.map(item=>`<li>${esc(item.name)} · ${seriesNumber.format(item.weight)} ${item.unit} · ${item.reps} rep.</li>`).join('')}</ul></section>`;
  if(!dates.length)return `<section class="card stack"><h2>Último entrenamiento guardado</h2><p>Esta ficha no contiene series guardadas. Puedes buscar si quedaron en otra ficha desde Hoy.</p>${action('Buscar historial en este dispositivo','find-local-history')}</section>`;
  const latest=dates[0];
  return `<section class="card stack"><h2>Último entrenamiento guardado</h2><p>${esc(programmeDateLabel(latest))}</p>
