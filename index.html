@@ -287,8 +287,8 @@ small{font-size:.9rem}
 </style>
 <script src="./jspdf.umd.min.js" defer></script>
 <script src="./programme-pdf.js" defer></script>
-<script src="./pulso-journal.js?v=114"></script>
-<script src="./pulso-cloud.js?v=114"></script>
+<script src="./pulso-journal.js?v=115"></script>
+<script src="./pulso-cloud.js?v=115"></script>
 <style>
 @media(max-width:760px){.mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.mobile-nav .nav-label{font-size:clamp(.58rem,2.9vw,.77rem)}}
 .meal-action-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35rem;margin-top:.65rem}.meal-action-strip button{min-width:0;min-height:44px;padding:.4rem .28rem;font-size:clamp(.71rem,2.8vw,.86rem);line-height:1.15;white-space:normal}.meal-record-time{display:block;margin-top:.35rem}.strength-bars{list-style:none;padding:0}.strength-bars li{margin:.6rem 0}.strength-bars meter{display:block;width:100%;height:1.3rem}.training-strip{display:flex;gap:.55rem;overflow-x:auto;padding:.25rem 0}.training-strip button{flex:0 0 auto}.training-strip button small{color:inherit}.journal-row{margin:.7rem 0}.compare-photos .fields{grid-template-columns:repeat(2,minmax(0,1fr))}.compare-photos img{width:100%;height:auto}.series-row .measure-controls{grid-template-columns:auto minmax(0,1fr) auto}.series-row .measure-controls button{padding:.35rem .55rem}
@@ -872,7 +872,7 @@ function accountDisplayName() {
 function accountBar() {
   const name=accountDisplayName();
   const context=account?.role==='admin'&&client?`<div class="account-context">Ficha de <strong>${esc(client.name)}</strong> · <a href="${esc(clientLink(null,'Clientes'))}">Volver a Clientes</a>${client.sample?' · Registros ficticios':' · '+action('Simular una semana','sample-week',client.id)}</div>`:'';
-  return `<div class="client-context account-bar"><div class="account-bar-line"><strong>${name?'Hola, '+esc(name):'Hola'}</strong>${action('Cerrar sesión','logout','','session-link')}</div>${context}${account?.role==='client'&&cloudBinding()?.session?`<small data-cloud-status role="status">${esc(cloudSummary())}</small>`:''}</div>`;
+  return `<div class="client-context account-bar"><div class="account-bar-line"><strong>${name?'Hola, '+esc(name):'Hola'}</strong>${action('Cerrar sesión','logout','','session-link')}</div>${context}${cloudCanUse()&&cloudBinding()?.session?`<small data-cloud-status role="status">${esc(cloudSummary())}</small>`:''}</div>`;
 }
 function today() {
   const record = day();
@@ -917,7 +917,7 @@ function programme() {
   return `${myProgrammeSummary()}${programmeCompliance()}${publishedCoachPlanCard()}
   <section class="card ui-card"><div class="row between"><h2>Informe de mi programa</h2>${action('Ver informes y descargar PDF','my-programme-report','','primary')}</div><p class="muted">Consulta tus comidas registradas, peso, medidas y gráficos por semanas o meses.</p></section>
   ${assessedPlanCard()}
-  <section class="card ui-card"><h2>Ajustes y ayuda</h2><div class="compact-actions">${action('Ficha de seguimiento','page','Ficha')}${action('Ayuda','page','Ayuda')}${account?.role==='admin'?action('Clientes','page','Clientes'):''}</div>${account?.role==='admin'?action('Nombre del saludo','edit-account-display-name','','trend-report-link'):''}${action('Descargar o restaurar una copia','local-backup','','trend-report-link')}${account?.role==='client'?action('Sincronizar con la nube','open-cloud','','trend-report-link'):''}</section>
+  <section class="card ui-card"><h2>Ajustes y ayuda</h2><div class="compact-actions">${action('Ficha de seguimiento','page','Ficha')}${action('Ayuda','page','Ayuda')}${account?.role==='admin'?action('Clientes','page','Clientes'):''}</div>${account?.role==='admin'?action('Nombre del saludo','edit-account-display-name','','trend-report-link'):''}${action('Descargar o restaurar una copia','local-backup','','trend-report-link')}${action('Sincronizar con la nube','open-cloud','','trend-report-link')}</section>
   ${isTrialAccount()?trialProgrammeResources(state.trialAnswers||{}):''}`;
 }
 const routineWeekdays=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
@@ -5171,6 +5171,7 @@ if(closedScreen) {
     app.hidden=false;
     render();
     startCloudSync(0);
+    if(location.hash==='#cloud-link'&&cloudCanUse())openDialog(cloudScreen());
     if(['#coach-plan','#plan-publicado'].includes(location.hash)) {
       document.getElementById(location.hash.slice(1))?.scrollIntoView();
     }
