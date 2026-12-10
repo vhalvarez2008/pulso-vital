@@ -83,6 +83,73 @@ async function diagnoseDailyStorage() {
      ${nearby.length?`<h3>Otras fechas con registros</h3><div class="row">${nearby.map(key=>action(programmeDateLabel(key),'view-daily-date',key)).join('')}</div>`:'<p>No se encontraron registros diarios en otras fechas para esta ficha.</p>'}`;
  } catch {if(mount.isConnected&&scope===storageKey)mount.textContent='No se pudieron leer los datos guardados de esta ficha.';}
 }
+function readPhotoKeysFor(id) {
+ return new Promise((resolve,reject)=>{
+   const request=indexedDB.open(photosKey(id));
+   let absent=false;
+   request.onupgradeneeded=()=>{absent=true;request.transaction.abort();};
+   request.onerror=()=>absent?resolve([]):reject(request.error);
+   request.onsuccess=()=>{
+     const db=request.result;
+     if(!db.objectStoreNames.contains('photos')){db.close();resolve([]);return;}
+     const tx=db.transaction('photos','readonly');
+     const keys=tx.objectStore('photos').getAllKeys();
+     tx.oncomplete=()=>{db.close();resolve(keys.result);};
+     tx.onabort=tx.onerror=()=>{db.close();reject(tx.error);};
+   };
+ });
+}
+function localHistoryRows(record,keys,start='2026-11-23') {
+ const result=new Map();
+ for(const [date,day] of Object.entries(record.days||{})){
+   if(date<start||!validBodyMeasureDate(date))continue;
+   const fields=[];
+   if(day.weight!=null)fields.push(format(day.weight)+' kg');
+   if(day.water!=null)fields.push(format(day.water)+' ml de agua');
+   const meals=Object.values(day.entries||{}).filter(entry=>entry.items?.length).length;
+   if(meals)fields.push(meals+' comida(s)');
+   const kcal=intake(day).total;
+   if(kcal!=='—')fields.push(kcal+' kcal');
+   if(Object.values(day.measures||{}).some(value=>value!=null))fields.push('Medidas');
+   if(fields.length)result.set(date,fields);
+ }
+ const photos=new Map();
+ for(const key of keys){
+   const match=/^(\d{4}-\d{2}-\d{2}):(weight|[0-3]|meal:[^:]+)(?::.*)?$/.exec(String(key));
+   if(!match||match[1]<start||!validBodyMeasureDate(match[1]))continue;
+   const positions=photos.get(match[1])||new Set();
+   positions.add(match[2]);photos.set(match[1],positions);
+ }
+ for(const [date,positions] of photos){
+   const fields=result.get(date)||[];
+   fields.push(positions.size+' foto(s) de peso, comidas o control corporal');
+   result.set(date,fields);
+ }
+ return [...result].sort(([a],[b])=>a.localeCompare(b));
+}
+async function findLocalHistory() {
+ const who=account,scope=storageKey;
+ const profiles=who?.role==='admin'?[{name:'Registro personal'},...clients]:client?[client]:[];
+ openDialog(`<section class="stack"><h2>Historial en este dispositivo</h2><p>Fechas desde el 23 de noviembre de 2026. Esta búsqueda solo consulta datos guardados.</p><div class="stack" data-local-history>Buscando…</div>${action('Cerrar','close')}</section>`);
+ const mount=dialog.querySelector('[data-local-history]');
+ const results=[];
+ let warnings=0;
+ for(const profile of profiles){
+   if(!mount.isConnected||account!==who||storageKey!==scope)return;
+   let record=blank();
+   try {record=readLocalRecord(profile.id?clientKey(profile.id):personalKey);}
+   catch {warnings++;}
+   let keys=[];
+   try {keys=await readPhotoKeysFor(profile.id);}
+   catch {warnings++;}
+   const rows=localHistoryRows(record,keys);
+   if(rows.length)results.push(`<details open><summary>${esc(profile.name)}</summary><ul>${rows.map(([date,fields])=>`<li><strong>${esc(programmeDateLabel(date))}</strong> · ${esc(fields.join(' · '))}</li>`).join('')}</ul></details>`);
+ }
+ if(!mount.isConnected||account!==who||storageKey!==scope)return;
+ mount.innerHTML=(results.join('')||'<p>No se encontraron registros en las fichas revisadas desde el 23 de noviembre.</p>')+
+   (warnings?'<p>No se pudo leer parte del almacenamiento de este navegador.</p>':'')+
+   (who?.role==='admin'?'':'<p>Con acceso de administrador puedes revisar también las demás fichas creadas en este navegador.</p>');
+}
 async function showDailyEvidence(kind) {
  const date=selected, record=day(date), scope=storageKey;
  const meal=kind==='weight'?null:record.entries?.[kind];
