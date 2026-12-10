@@ -287,7 +287,7 @@ small{font-size:.9rem}
 </style>
 <script src="./jspdf.umd.min.js" defer></script>
 <script src="./programme-pdf.js" defer></script>
-<script src="./pulso-journal.js?v=108"></script>
+<script src="./pulso-journal.js?v=109"></script>
 <style>
 @media(max-width:760px){.mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.mobile-nav .nav-label{font-size:clamp(.58rem,2.9vw,.77rem)}}
 .meal-action-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35rem;margin-top:.65rem}.meal-action-strip button{min-width:0;min-height:44px;padding:.4rem .28rem;font-size:clamp(.71rem,2.8vw,.86rem);line-height:1.15;white-space:normal}.meal-record-time{display:block;margin-top:.35rem}.strength-bars{list-style:none;padding:0}.strength-bars li{margin:.6rem 0}.strength-bars meter{display:block;width:100%;height:1.3rem}.training-strip{display:flex;gap:.55rem;overflow-x:auto;padding:.25rem 0}.training-strip button{flex:0 0 auto}.journal-row{margin:.7rem 0}.compare-photos .fields{grid-template-columns:repeat(2,minmax(0,1fr))}.compare-photos img{width:100%;height:auto}.series-row .measure-controls{grid-template-columns:auto minmax(0,1fr) auto}.series-row .measure-controls button{padding:.35rem .55rem}
@@ -452,6 +452,14 @@ body .exercise-content .exercise-guide,body .exercise-content .exercise-guide:ho
 .compliance-item .compliance-count{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:.9rem}
 .compliance-item .compliance-empty,.compliance-item .compliance-bar{grid-column:1/-1}
 .compliance-item progress{display:block;width:100%;height:.55rem;margin:.2rem 0 0}
+</style>
+<style media="screen">
+.progress-weight-rows{margin-top:1rem;scroll-margin-top:5rem}
+.progress-weight-rows ul{list-style:none;margin:.2rem 0 0;padding:0}
+.progress-weight-rows li{display:grid;grid-template-columns:minmax(0,1fr) max-content max-content;align-items:center;gap:.6rem;padding:.25rem 0;border-top:1px solid var(--pv-border)}
+.progress-weight-rows time{min-width:0}
+.progress-weight-rows strong{font-variant-numeric:tabular-nums}
+.measure-step .latest-measure-value{display:block;margin-top:.25rem;color:var(--ink)}
 </style>
 </head>
 <body>
@@ -1372,7 +1380,9 @@ function updateMeasurementDate(form,date) {
   for(const [index,name] of measured.entries()){
     const item=previous[name],value=day(date).measures?.[name];
     form.elements.namedItem('measure-'+index).value=value??item?.value??'';
-    form.querySelector('[data-measure-previous="'+index+'"]').textContent=item?'Control anterior · '+item.value+' cm · '+programmeDateLabel(item.date):'';
+    const label=form.querySelector('[data-measure-previous="'+index+'"]');
+    label.hidden=!item;
+    label.textContent=item?'Control anterior · '+item.value+' cm · '+programmeDateLabel(item.date):'';
   }
 }
 function bodyMeasuresForm() {
@@ -1390,8 +1400,22 @@ function bodyMeasuresForm() {
         <button type="button" data-action="measure-step" data-arg="-1" aria-label="Reducir ${esc(name)}">−</button>
         <input id="measure-${i}" name="measure-${i}" type="text" inputmode="decimal" maxlength="7" value="${esc(latest[name]?.value)}">
         <button type="button" data-action="measure-step" data-arg="1" aria-label="Aumentar ${esc(name)}">+</button>
-      </div><small data-measure-previous="${i}">${latest[name]?esc(latest[name].value)+' cm · '+esc(programmeDateLabel(latest[name].date)):''}</small></div>`).join('')}</div>
+      </div><small data-measure-previous="${i}" hidden></small>${latest[name]?`<small class="latest-measure-value">Última guardada · <strong>${esc(latest[name].value)} cm</strong> · ${esc(programmeDateLabel(latest[name].date))}</small>`:''}</div>`).join('')}</div>
     <button class="primary">Guardar medidas</button></form></section>`;
+}
+function openWeightEditor(date) {
+  if(!validBodyMeasureDate(date))return;
+  openDialog(`<form id="weight" class="stack" data-date="${date}"><h2>Peso en ayunas</h2><p>${esc(programmeDateLabel(date))}</p>
+  <label>Kilogramos<input name="weight" type="text" inputmode="decimal" required value="${esc(day(date).weight)}"></label>
+  <div class="paired-actions">${action('Cancelar','close')}<button class="primary">Guardar peso</button></div></form>`);
+}
+function progressWeightRows(dates) {
+  const displayed=dates.length<=7?dates:dates.slice(-7);
+  const rows=displayed.filter(date=>date<=dateKey());
+  if(!rows.length)return '';
+  return `<section id="weight-edit-list" class="progress-weight-rows"><h3>${dates.length>7?'Pesajes de los últimos días del período':'Pesajes del período'}</h3><ul>
+  ${rows.map(date=>`<li><time datetime="${date}">${esc(pretty(date))}</time><strong>${day(date).weight==null?'Sin pesaje':format(day(date).weight)+' kg'}</strong>
+  ${action(day(date).weight==null?'Añadir':'Editar','edit-weight-date',date,'trend-report-link')}</li>`).join('')}</ul></section>`;
 }
 function progress() {
   const graph=progressChartData();
@@ -1407,6 +1431,7 @@ function progress() {
     ${reference.length?`<div class="period-reference"><dt>Otra semana · ${esc(pretty(compareStart))}</dt><dd>${esc(graph.referenceSummary)}</dd></div>`:''}
   </dl>
   ${graph.detail?`<p class="trend-summary">${esc(graph.detail)}</p>`:''}
+  ${graph.metric===weightTrend?progressWeightRows(dates):''}
   </section>
   ${complianceSummary(dates)}${progressPhotos()}${strengthProgress(dates)}${dayReview(selected)}
   <section class="card"><details><summary>Configurar metas de referencia</summary><form id="report-goals" class="stack"><div class="fields">
@@ -3902,7 +3927,14 @@ document.addEventListener('submit',event=>{
     case 'report-goals':
       state.reportGoals={water:number(data.get('water')),calories:number(data.get('calories'))};
       break;
-    case 'weight': editDay().weight=number(data.get('weight'));editDay().weightAt=stamp();dialog.close();break;
+    case 'weight': {
+      const date=form.dataset.date,value=decimalInput(data.get('weight'));
+      if(!validBodyMeasureDate(date)||!(value>=1&&value<=700))return notify('Revisa la fecha y escribe un peso válido.');
+      const record=editDay(date),prior=record.weight,priorAt=record.weightAt;
+      record.weight=value;record.weightAt=stamp();
+      if(!save()){record.weight=prior;record.weightAt=priorAt;return;}
+      dialog.close();render();notify('Peso actualizado.');return;
+    }
     case 'measures': {
       const date=String(data.get('controlDate')||'');
       if(!validBodyMeasureDate(date)) return notify('Elige la fecha real de la medición, hasta hoy.');
@@ -4785,10 +4817,10 @@ document.addEventListener('click',async event=>{
     case 'camera-capture':await captureCamera();break;
     case 'camera-retake':if(cameraSession) await openCamera(cameraSession.kind,cameraSession.facing,cameraSession.date);break;
     case 'camera-save-pose':await savePosePhoto();break;
-    case 'weight-manual':
-      stopCamera();
-      openDialog(`<form id="weight" class="stack"><h2>Peso del día</h2><label>Kilogramos<input name="weight" type="number" min="1" max="700" step="any" required value="${esc(day().weight)}"></label><div class="row">${action('Cancelar','close')}<button class="primary">Guardar peso</button></div></form>`);
-      break;
+    case 'weight-manual':stopCamera();openWeightEditor(selected);return;
+    case 'edit-weight-date':openWeightEditor(arg);return;
+    case 'view-restored-weights':
+      dialog.close();page='Progreso';progressMetric=0;reportRange='week';selected=dateKey();render();document.querySelector('#weight-edit-list')?.scrollIntoView();return;
     case 'measure-step': {
       const input=button.closest('.measure-step').querySelector('input');
       const value=decimalInput(input.value);

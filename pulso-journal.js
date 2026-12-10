@@ -227,6 +227,10 @@ async function restoreLocalBackup(file) {
    if(!confirm('¿Añadir el historial de '+source+' a '+name+'? Se conservan los datos que ya existen en esta ficha.')){
      status.textContent='Restauración cancelada.';return;
    }
+   const weightCorrections=Array.isArray(backup.weightCorrections)
+     ?[...new Set(backup.weightCorrections)].filter(date=>typeof date==='string'&&validBodyMeasureDate(date)&&Number.isFinite(record.days[date]?.weight)&&record.days[date].weight>=1&&record.days[date].weight<=700)
+     :[];
+   const applyWeights=weightCorrections.length&&confirm('¿Aplicar las correcciones de peso del archivo? '+weightCorrections.map(date=>programmeDateLabel(date)+' · '+format(record.days[date].weight)+' kg').join(', ')+'.');
    const applyCorrections=corrections.length&&confirm('¿Aplicar las medidas corregidas del archivo a estas fechas? '+corrections.map(programmeDateLabel).join(', ')+'. Los demás registros se conservan.');
    status.textContent='Restaurando el historial…';
    const existing=new Set(await photoTransaction('readonly',store=>store.getAllKeys()));
@@ -251,6 +255,9 @@ async function restoreLocalBackup(file) {
      }).map(name=>[name,record.days[date].measures[name]]));
      mergedDays[date]={...mergedDays[date],measures:{...mergedDays[date]?.measures,...corrected}};
    }
+   if(applyWeights)for(const date of weightCorrections){
+     mergedDays[date]={...mergedDays[date],weight:record.days[date].weight};
+   }
    state.days=mergedDays;
    state.week=mergeLocalRecord(undefined,state.week,record.week);
    state.trainingReference=mergeLocalRecord(undefined,state.trainingReference||{},record.trainingReference);
@@ -261,8 +268,9 @@ async function restoreLocalBackup(file) {
    render();
    const controls=Object.values(record.days).filter(day=>Object.keys(day.measures||{}).length).length;
    const references=Object.keys(record.trainingReference).length;
-   status.innerHTML=`Historial disponible en esta ficha · ${controls} control(es) de medidas · ${references} carga(s) de referencia · ${mediaCount} archivo(s) de foto o video añadido(s).${mediaErrors?' Algunos archivos no se pudieron añadir.':''}
-     <span class="paired-actions">${controls?action('Ver últimas medidas','view-restored-measures'):''}${references?action('Ver cargas recuperadas','view-recovered-training'):''}</span>`;
+   const weights=Object.values(record.days).filter(day=>day.weight!=null).length;
+   status.innerHTML=`Historial disponible en esta ficha · ${weights} pesaje(s) · ${controls} control(es) de medidas · ${references} carga(s) de referencia · ${mediaCount} archivo(s) de foto o video añadido(s).${mediaErrors?' Algunos archivos no se pudieron añadir.':''}
+     <span class="paired-actions">${controls?action('Ver últimas medidas','view-restored-measures'):''}${references?action('Ver cargas recuperadas','view-recovered-training'):''}${weights?action('Ver pesajes de la semana','view-restored-weights'):''}</span>`;
  } catch {if(status.isConnected)status.textContent='No se pudo leer o restaurar el archivo.';}
  finally {delete status.dataset.busy;}
 }
