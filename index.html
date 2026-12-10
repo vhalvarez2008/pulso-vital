@@ -287,7 +287,7 @@ small{font-size:.9rem}
 </style>
 <script src="./jspdf.umd.min.js" defer></script>
 <script src="./programme-pdf.js" defer></script>
-<script src="./pulso-journal.js?v=100"></script>
+<script src="./pulso-journal.js?v=101"></script>
 <style>
 @media(max-width:760px){.mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.mobile-nav .nav-label{font-size:clamp(.58rem,2.9vw,.77rem)}}
 .meal-action-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35rem;margin-top:.65rem}.meal-action-strip button{min-width:0;min-height:44px;padding:.4rem .28rem;font-size:clamp(.71rem,2.8vw,.86rem);line-height:1.15;white-space:normal}.meal-record-time{display:block;margin-top:.35rem}.strength-bars{list-style:none;padding:0}.strength-bars li{margin:.6rem 0}.strength-bars meter{display:block;width:100%;height:1.3rem}.training-strip{display:flex;gap:.55rem;overflow-x:auto;padding:.25rem 0}.training-strip button{flex:0 0 auto}.journal-row{margin:.7rem 0}.compare-photos .fields{grid-template-columns:repeat(2,minmax(0,1fr))}.compare-photos img{width:100%;height:auto}.series-row .measure-controls{grid-template-columns:auto minmax(0,1fr) auto}.series-row .measure-controls button{padding:.35rem .55rem}
@@ -618,9 +618,14 @@ if (demo && !client && state.demoRevision !== 2) {
   state.demoRevision = 2;
   save();
 }
-const requestedPage = params.get('vista');
+function initialSection() {
+  const requested=params.get('vista');
+  if(seriesImportDraft)return 'Rutina';
+  if(requested==='Programa'&&!params.has('fecha')&&location.hash!=='#plan-publicado')return 'Hoy';
+  return sections.includes(requested)?requested:'Hoy';
+}
 const returnSection={};
-let page = sections.includes(requestedPage) ? requestedPage : seriesImportDraft?'Rutina':'Hoy';
+let page=initialSection();
 let clientFilter = '';
 const requestedDate = params.get('fecha');
 let selected = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate || '') && !isNaN(parseDate(requestedDate)) ? requestedDate : dateKey();
@@ -826,8 +831,14 @@ function remindersForDay(record,key) {
   </div></details>`;
 }
 function userGreeting() {
-  const ownName=account?.role==='admin'?(client?'':state.profile.name):state.profile.name||client?.name;
-  return 'Hola, '+(ownName?.trim().split(/\s+/)[0]|| (account?.username||'bienvenido'));
+  const record=account?.role==='admin'&&client?readPersonalProfile():state.profile;
+  const linked=account?.role==='client'&&client?.id===account.clientId?client:null;
+  const name=String(linked?.name||record?.name||'').trim();
+  return name?'Hola, '+name:'Hola';
+}
+function readPersonalProfile() {
+  try {return readLocalRecord(personalKey).profile;}
+  catch {return null;}
 }
 function accountBar() {
   const context=account?.role==='admin'&&client?`<div class="account-context">Ficha de <strong>${esc(client.name)}</strong> · <a href="${esc(clientLink(null,'Clientes'))}">Volver a Clientes</a>${client.sample?' · Registros ficticios':' · '+action('Simular una semana','sample-week',client.id)}</div>`:'';
@@ -2669,7 +2680,7 @@ async function handleAccessForm(form,data) {
     if(!user || await passwordHash(password,user.salt)!==user.hash) return feedback('Usuario o contraseña incorrectos.');
     if(user.role==='client'&&!clients.some(item=>item.id===user.clientId&&!item.archived)) return feedback('Este acceso está archivado o ya no está disponible.');
     sessionStorage.setItem(sessionKey,username);
-    const destination=clientLink(user.clientId,seriesImportDraft?'Rutina':user.role==='admin'?'Clientes':'Hoy');
+    const destination=clientLink(user.clientId,seriesImportDraft?'Rutina':'Hoy');
     const control=sundayMoveProposal().length?'&control-domingo='+encodeURIComponent(sundayMovesParam):'';
     location.replace(control?clientLink(user.clientId,'Progreso')+control:
       destination+(user.role==='admin'&&requestedEnrollmentStart?'&inicio-plan='+requestedEnrollmentStart:''));

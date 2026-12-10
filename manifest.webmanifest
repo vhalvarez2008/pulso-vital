@@ -2,7 +2,7 @@
   "name": "Pulso Vital",
   "short_name": "Pulso Vital",
   "id": "./",
-  "start_url": "./",
+  "start_url": "./?vista=Hoy",
   "scope": "./",
   "display": "standalone",
   "background_color": "#12532c",
