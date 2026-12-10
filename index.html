@@ -287,7 +287,7 @@ small{font-size:.9rem}
 </style>
 <script src="./jspdf.umd.min.js" defer></script>
 <script src="./programme-pdf.js" defer></script>
-<script src="./pulso-journal.js?v=109"></script>
+<script src="./pulso-journal.js?v=110"></script>
 <style>
 @media(max-width:760px){.mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.mobile-nav .nav-label{font-size:clamp(.58rem,2.9vw,.77rem)}}
 .meal-action-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35rem;margin-top:.65rem}.meal-action-strip button{min-width:0;min-height:44px;padding:.4rem .28rem;font-size:clamp(.71rem,2.8vw,.86rem);line-height:1.15;white-space:normal}.meal-record-time{display:block;margin-top:.35rem}.strength-bars{list-style:none;padding:0}.strength-bars li{margin:.6rem 0}.strength-bars meter{display:block;width:100%;height:1.3rem}.training-strip{display:flex;gap:.55rem;overflow-x:auto;padding:.25rem 0}.training-strip button{flex:0 0 auto}.journal-row{margin:.7rem 0}.compare-photos .fields{grid-template-columns:repeat(2,minmax(0,1fr))}.compare-photos img{width:100%;height:auto}.series-row .measure-controls{grid-template-columns:auto minmax(0,1fr) auto}.series-row .measure-controls button{padding:.35rem .55rem}
@@ -1041,6 +1041,7 @@ function trainingSection() {
         const [,exercise,sets,reps,rest,url,warm,,kind,minutes]=routine;
         const done=day(date).training?.[index];
         const key=date+':'+index;
+        const history=kind==='activity'?null:seriesHistory(date,index);
         return `<details class="programme-fold exercise-fold" data-fold="exercise-${key}" name="workout-${date}">
           <summary><span>${esc(exercise)}${done?' <span class="pill">✓ Realizado</span>':''}</span></summary>
           <div class="fold-content exercise-content">
@@ -1050,7 +1051,7 @@ function trainingSection() {
           <div class="paired-actions">${action(day(date).trainingSets?.[index]?.length?'Editar series y cargas':'Registrar series y cargas','training-sets',index,'primary')}${action('Grabar serie','series-video',index)}</div>
           ${day(date).trainingVideos?.[index]?.length?action('Ver grabaciones','series-video-view',index,'exercise-guide'):''}
           ${seriesSummary(day(date).trainingSets?.[index])}
-          ${previousSeriesDetails(seriesHistory(date,index).previous)}`}
+          ${history.previous?previousSeriesDetails(history.previous):recoveredSetLabel(history.reference)}`}
           <div class="paired-actions exercise-completion">${action(done?'Desmarcar':'Marcar realizado','training',index)}${action(done?.alternative?'Editar ejercicio realizado':'Hice otro ejercicio','training-alternative',index)}</div>
           ${done&&day(date).trainingAt?.[index]?`<small>Realizado · ${esc(stampLabel(day(date).trainingAt[index]))}</small>`:''}
           ${done?.alternative?`<p>Ejercicio realizado: <strong>${esc(done.alternative)}</strong></p>`:''}</div></details>`;
@@ -1099,7 +1100,19 @@ function seriesHistory(date,index) {
 function previousSeriesDetails(previous) {
   return previous?`<section class="empty"><h4>Últimas series · ${esc(programmeDateLabel(previous.date))}</h4>${seriesSummary(previous.sets)}</section>`:'';
 }
-function workoutHistorySection(history,currentDate) {
+function recoveredSetLabel(reference) {
+  return reference?`<p class="exercise-last-load"><strong>Última serie recuperada</strong> · ${seriesNumber.format(reference.weight)} ${reference.unit} × ${reference.reps} rep.</p>`:'';
+}
+function draftTrainingSets(routine,saved,reference) {
+  if(saved?.length)return saved;
+  const work=Array.from({length:routine[2]},()=>({kind:'work',unit:'kg'}));
+  if(reference&&work.length){
+    const {reps,weight,unit}=reference;
+    Object.assign(work.at(-1),{reps,weight,unit,recoveredDraft:true});
+  }
+  return [{kind:'warm',unit:'kg'},...work];
+}
+function workoutHistorySection(history,currentDate,preloaded=false) {
   const {previous,matches,other,reference}=history;
   const additional=matches.filter(entry=>entry!==previous);
   const entries=list=>list.map(entry=>`<section class="meal">
@@ -1111,14 +1124,14 @@ function workoutHistorySection(history,currentDate) {
       ${seriesSummary(previous.sets)}
       ${action('Copiar para esta sesión','series-copy-previous','','primary')}`:
       reference?`<p>Última carga dictada · ${esc(reference.name)}</p><p><strong>${seriesNumber.format(reference.weight)} ${reference.unit} · ${reference.reps} rep.</strong></p>
-      ${action('Añadir carga de referencia','series-copy-reference','','primary')}`:
+      ${preloaded?'':action('Añadir carga de referencia','series-copy-reference','','primary')}`:
       `<p>No hay series guardadas para este ejercicio antes del ${esc(programmeDateLabel(currentDate))}.</p>`}
     ${additional.length?`<details><summary>Ver otras fechas de este ejercicio (${additional.length})</summary>${entries(additional)}</details>`:''}
     ${other.length?`<details><summary>Ver ejercicios distintos anotados en esta posición (${other.length})</summary>${entries(other)}</details>`:''}
   </section>`;
 }
 function seriesRow(set={kind:'work',unit:'kg'}) {
-  return `<div class="empty series-row"><div class="fields">
+  return `<div class="empty series-row">${set.recoveredDraft?'<p><strong>Última serie · carga recuperada y editable</strong></p>':''}<div class="fields">
     <label>Tipo<select name="kind"><option value="warm" ${set.kind==='warm'?'selected':''}>Calentamiento</option><option value="work" ${set.kind==='work'?'selected':''}>Serie de trabajo</option></select></label>
     ${quantityStep("reps","Repeticiones",set.reps)}${quantityStep("weight","Carga",set.weight)}
     <label>Unidad<select name="unit"><option value="kg" ${set.unit==='kg'?'selected':''}>kg</option><option value="lb" ${set.unit==='lb'?'selected':''}>lb</option></select></label>
@@ -1179,13 +1192,15 @@ function showTrainingSets(index) {
   if(!routine) return;
   const date=trainingDate(index);
   const saved=day(date).trainingSets?.[index];
-  const sets=saved?.length?saved:[{kind:'warm',unit:'kg'},...Array.from({length:routine[2]},()=>({kind:'work',unit:'kg'}))];
   const exercise=recordedExercise(day(date),index);
   const history=seriesHistory(date,index);
+  const reference=!history.previous?history.reference:null;
+  const sets=draftTrainingSets(routine,saved,reference);
+  const preloaded=sets.some(set=>set.recoveredDraft);
   openDialog(`<form id="training-sets" class="stack" data-index="${index}" data-date="${date}"><h2>Series y cargas · ${esc(exercise)}</h2>
-  ${workoutHistorySection(history,date)}
+  ${workoutHistorySection(history,date,preloaded)}
   <h3>Registro del ${esc(programmeDateLabel(date))}</h3>
-  <p>${saved?.length?'Aquí están las series que ya guardaste para esta fecha.':'Deja en blanco las filas que no usaste. Puedes registrar kilos o libras en cada serie.'}</p>
+  <p>${saved?.length?'Aquí están las series que ya guardaste para esta fecha.':preloaded?'La última fila tiene la carga recuperada. Puedes ajustarla antes de guardar la sesión.':'Deja en blanco las filas que no usaste. Puedes registrar kilos o libras en cada serie.'}</p>
   <div class="stack" id="series-rows">${sets.map(seriesRow).join('')}</div>
   <div class="row">${action('Añadir serie','series-add')}${action('Cancelar','close')}<button class="primary">Guardar carga</button></div></form>`);
   dialog.scrollTop=0;
