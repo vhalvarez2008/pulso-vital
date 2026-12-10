@@ -838,9 +838,23 @@ function remindersForDay(record,key) {
     ${item.id?`<div class="row meal-buttons">${action(item.answer?'Volver a pendiente':'✓ Lo hice','daily-manual',item.id)}${!item.answer?action('✕ No lo hice','daily-manual',item.id+'|skip'):''}</div>`:''}</details>`).join(''):'<p class="muted">No hay avisos programados para esta fecha.</p>'}
   </div></details>`;
 }
+function accountDisplayName() {
+  if(account?.role==='client'){
+    const linked=clients.find(person=>person.id===account.clientId);
+    const profileName=client?.id===account.clientId?state.profile?.name:'';
+    return String(linked?.name||profileName||'').trim();
+  }
+  if(account?.role==='admin'){
+    if(account.displayName)return account.displayName;
+    try {return String(readLocalRecord(personalKey).profile?.name||'').trim();}
+    catch {return '';}
+  }
+  return '';
+}
 function accountBar() {
+  const name=accountDisplayName();
   const context=account?.role==='admin'&&client?`<div class="account-context">Ficha de <strong>${esc(client.name)}</strong> · <a href="${esc(clientLink(null,'Clientes'))}">Volver a Clientes</a>${client.sample?' · Registros ficticios':' · '+action('Simular una semana','sample-week',client.id)}</div>`:'';
-  return `<div class="client-context account-bar"><div class="account-bar-line"><strong>Hola</strong>${action('Cerrar sesión','logout','','session-link')}</div>${context}</div>`;
+  return `<div class="client-context account-bar"><div class="account-bar-line"><strong>${name?'Hola, '+esc(name):'Hola'}</strong>${action('Cerrar sesión','logout','','session-link')}</div>${context}</div>`;
 }
 function today() {
   const record = day();
@@ -888,7 +902,7 @@ function programme() {
   return `${myProgrammeSummary()}${programmeCompliance()}${publishedCoachPlanCard()}
   <section class="card ui-card"><div class="row between"><h2>Informe de mi programa</h2>${action('Ver informes y descargar PDF','my-programme-report','','primary')}</div><p class="muted">Consulta tus comidas registradas, peso, medidas y gráficos por semanas o meses.</p></section>
   ${assessedPlanCard()}
-  <section class="card ui-card"><h2>Ajustes y ayuda</h2><div class="compact-actions">${action('Ficha de seguimiento','page','Ficha')}${action('Ayuda','page','Ayuda')}${account?.role==='admin'?action('Clientes','page','Clientes'):''}</div></section>
+  <section class="card ui-card"><h2>Ajustes y ayuda</h2><div class="compact-actions">${action('Ficha de seguimiento','page','Ficha')}${action('Ayuda','page','Ayuda')}${account?.role==='admin'?action('Clientes','page','Clientes'):''}</div>${account?.role==='admin'?action('Nombre del saludo','edit-account-display-name','','trend-report-link'):''}</section>
   ${isTrialAccount()?trialProgrammeResources(state.trialAnswers||{}):''}`;
 }
 const routineWeekdays=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
@@ -3907,6 +3921,20 @@ document.addEventListener('submit',event=>{
   if(!account || (trialTestOnly()&&!intakeRequired()&&!state.intakeDraft?.editing&&!['trial-step','my-programme-report-filters'].includes(form.id))) return;
   if((intakeRequired()||(account.role==='client'&&state.intakeDraft?.editing))&&!['intake-step','intake-send'].includes(form.id)) return;
   switch(form.id) {
+    case 'account-display-name': {
+      if(account?.role!=='admin')return;
+      const name=String(data.get('name')||'').trim();
+      if(!name||name.length>120)return notify('Escribe tu nombre.');
+      const latest=readAccounts(),current=latest[account.username];
+      if(current?.role!=='admin')return notify('Vuelve a iniciar sesión como administrador.');
+      try {
+        latest[account.username]={...current,displayName:name};
+        localStorage.setItem(accessKey,JSON.stringify(latest));
+        accounts=latest;account=latest[account.username];
+        dialog.close();render();notify('Nombre del saludo actualizado.');
+      } catch {notify('No se pudo guardar el nombre.');}
+      return;
+    }
     case 'camera-meal': return saveMealCamera(form);
     case 'chat-text': {
       const message=String(data.get('message')||'').trim();
@@ -4494,6 +4522,11 @@ document.addEventListener('click',async event=>{
       main.querySelector('[data-action="intake-reopen"]')?.focus({preventScroll:true});
       break;
     }
+    case 'edit-account-display-name':
+      if(account?.role==='admin')openDialog(`<form id="account-display-name" class="stack"><h2>Nombre del saludo</h2>
+      <label>Tu nombre<input name="name" maxlength="120" required value="${esc(accountDisplayName())}"></label>
+      <div class="paired-actions">${action('Cancelar','close')}<button class="primary">Guardar nombre</button></div></form>`);
+      return;
     case 'logout':
       openDialog(`<section class="stack"><h2>¿Estás seguro de salir?</h2><div class="row">
         <button type="button" data-action="close" autofocus>No, continuar</button>
