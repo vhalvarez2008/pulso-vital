@@ -150,6 +150,101 @@ async function findLocalHistory() {
    (warnings?'<p>No se pudo leer parte del almacenamiento de este navegador.</p>':'')+
    (who?.role==='admin'?'':'<p>Con acceso de administrador puedes revisar también las demás fichas creadas en este navegador.</p>');
 }
+const backupMediaKey=/^(?:\d{4}-\d{2}-\d{2}:(?:[0-3]|weight|meal:[^:]+(?::[a-f0-9-]+)?)|exercise-video:[a-f0-9-]+)$/i;
+const backupMediaTypes=/^(?:image\/(?:jpeg|png|webp|gif|avif|heic|heif)|video\/(?:webm|mp4|quicktime|ogg)(?:;.*)?)$/i;
+const backupDayFields=['weight','weightAt','water','entries','mealPhotos','mealPhotoIds','measures','bodyPhotos','training','trainingSets','trainingAt','trainingVideos','activities','journal','observation','reminderAnswers'];
+function backupRecord(record) {
+ const days=Object.fromEntries(Object.entries(record.days||{}).filter(([date,row])=>/^\d{4}-\d{2}-\d{2}$/.test(date)&&row&&typeof row==='object'&&!Array.isArray(row))
+   .map(([date,row])=>[date,Object.fromEntries(backupDayFields.filter(key=>Object.hasOwn(row,key)).map(key=>[key,row[key]]))]));
+ const week=Object.fromEntries(Object.entries(record.week||{}).filter(([date,value])=>/^\d{4}-\d{2}-\d{2}$/.test(date)&&['','A','B','C','D'].includes(value)));
+ return {days,week};
+}
+function showLocalBackup() {
+ openDialog(`<section class="stack"><h2>Respaldo del historial</h2>
+ <p>Ficha actual: <strong>${esc(client?.name||state.profile.name||'Registro personal')}</strong></p>
+ <p>El archivo contiene registros diarios, medidas y fotos guardadas en esta ficha. Guarda una copia fuera del teléfono. Contiene datos privados.</p>
+ <div class="paired-actions">${action('Descargar respaldo','download-local-backup','','primary')}${action('Restaurar respaldo','choose-local-backup')}</div>
+ <input type="file" accept=".json,application/json" data-restore-backup hidden>
+ <p data-backup-status role="status"></p>${action('Cerrar','close')}</section>`);
+}
+function backupBlobData(blob) {
+ return new Promise((resolve,reject)=>{
+   const reader=new FileReader();
+   reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+   reader.onerror=()=>reject(reader.error);
+   reader.readAsDataURL(blob);
+ });
+}
+async function downloadLocalBackup(button) {
+ if(button.disabled)return;
+ const scope=storageKey,status=dialog.querySelector('[data-backup-status]');
+ button.disabled=true;status.textContent='Preparando el archivo…';
+ try {
+   const record=backupRecord(readLocalRecord(scope));
+   const name=client?.name||state.profile.name||'Registro personal',media=[];
+   const keys=await photoTransaction('readonly',store=>store.getAllKeys());
+   for(const key of keys){
+     if(!backupMediaKey.test(String(key)))continue;
+     if(scope!==storageKey||!status.isConnected)return;
+     const blob=await photoTransaction('readonly',store=>store.get(key));
+     if(blob?.size&&backupMediaTypes.test(blob.type))media.push({key,type:blob.type,data:await backupBlobData(blob)});
+   }
+   if(scope!==storageKey||!status.isConnected)return;
+   if(!media.length&&!Object.keys(record.days).length&&!Object.keys(record.week).length){
+     status.textContent='No hay historial guardado en esta ficha para respaldar.';return;
+   }
+   const content=new Blob([JSON.stringify({format:'pulso-vital-history',version:1,name,created:stamp(),record,media})],{type:'application/json'});
+   const link=document.createElement('a'),url=URL.createObjectURL(content);
+   link.href=url;link.download='pulso-vital-respaldo-'+dateKey()+'.json';
+   document.body.append(link);link.click();link.remove();
+   setTimeout(()=>URL.revokeObjectURL(url),30000);
+   status.textContent='Se inició la descarga. Guarda el archivo también fuera del teléfono.';
+ } catch {if(status.isConnected)status.textContent='No se pudo descargar el respaldo. Los datos guardados se conservan.';}
+ finally {button.disabled=false;}
+}
+async function restoreLocalBackup(file) {
+ const status=dialog.querySelector('[data-backup-status]');
+ if(!status||status.dataset.busy)return;
+ const scope=storageKey,name=client?.name||state.profile.name||'Registro personal';
+ status.dataset.busy='true';
+ status.textContent='Revisando el archivo…';
+ try {
+   const backup=JSON.parse(await file.text(),(key,value)=>['__proto__','constructor','prototype'].includes(key)?undefined:value);
+   if(backup?.format!=='pulso-vital-history'||backup.version!==1||!backup.record||!Array.isArray(backup.media)){
+     status.textContent='Selecciona un respaldo descargado desde Pulso Vital.';return;
+   }
+   const record=backupRecord(backup.record);
+   if(!status.isConnected||scope!==storageKey)return;
+   const source=String(backup.name||'Ficha del respaldo');
+   if(!confirm('¿Añadir el historial de '+source+' a '+name+'? Se conservan los datos que ya existen en esta ficha.')){
+     status.textContent='Restauración cancelada.';return;
+   }
+   status.textContent='Restaurando el historial…';
+   const existing=new Set(await photoTransaction('readonly',store=>store.getAllKeys()));
+   let mediaCount=0,mediaErrors=0;
+   for(const item of backup.media){
+     if(scope!==storageKey||!status.isConnected)return;
+     if(!item||typeof item.key!=='string'||typeof item.type!=='string'||typeof item.data!=='string'||
+         !backupMediaKey.test(item.key)||!backupMediaTypes.test(item.type)||existing.has(item.key))continue;
+     try {
+       const bytes=Uint8Array.from(atob(item.data),char=>char.charCodeAt(0));
+       await photoTransaction('readwrite',store=>store.add(new Blob([bytes],{type:item.type}),item.key));
+       existing.add(item.key);mediaCount++;
+     } catch {mediaErrors++;}
+   }
+   if(scope!==storageKey||!status.isConnected)return;
+   const before={days:state.days,week:state.week};
+   state.days=mergeLocalRecord(undefined,state.days,record.days);
+   state.week=mergeLocalRecord(undefined,state.week,record.week);
+   if(!save()){
+     state.days=before.days;state.week=before.week;
+     status.textContent='No se pudieron guardar los registros. Conserva el archivo para intentarlo de nuevo.';return;
+   }
+   render();
+   status.textContent=`Historial leído. Se añadieron ${mediaCount} archivos de foto o video.${mediaErrors?' Algunos archivos no se pudieron añadir.':''}`;
+ } catch {if(status.isConnected)status.textContent='No se pudo leer o restaurar el archivo.';}
+ finally {delete status.dataset.busy;}
+}
 async function showDailyEvidence(kind) {
  const date=selected, record=day(date), scope=storageKey;
  const meal=kind==='weight'?null:record.entries?.[kind];
