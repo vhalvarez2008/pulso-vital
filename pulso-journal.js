@@ -391,7 +391,7 @@ function startTrainingDay(raw='') {
  window.scrollTo(0,0);
 }
 function quantityStep(key,label,value) {
- return `<div class="stack"><label>${label}</label><div class="measure-controls">
+ return `<div class="stack series-value"><label>${label}</label><div class="measure-controls">
  ${action('−','series-step',key+'|-1')}<input aria-label="${label}" name="${key}" type="number" min="${key==='reps'?1:0}" max="${key==='reps'?999:9999}" step="${key==='reps'?'1':'any'}" value="${esc(value)}">${action('+','series-step',key+'|1')}</div></div>`;
 }
 function coachChatKey(id=client?.id){return 'pulso-chat-v1:'+id;}
