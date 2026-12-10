@@ -247,7 +247,10 @@ async function restoreLocalBackup(file) {
      status.textContent='No se pudieron guardar los registros. Conserva el archivo para intentarlo de nuevo.';return;
    }
    render();
-   status.textContent=`Historial leído. Se añadieron ${mediaCount} archivos de foto o video.${mediaErrors?' Algunos archivos no se pudieron añadir.':''}`;
+   const controls=Object.values(record.days).filter(day=>Object.keys(day.measures||{}).length).length;
+   const references=Object.keys(record.trainingReference).length;
+   status.innerHTML=`Historial disponible en esta ficha · ${controls} control(es) de medidas · ${references} carga(s) de referencia · ${mediaCount} archivo(s) de foto o video añadido(s).${mediaErrors?' Algunos archivos no se pudieron añadir.':''}
+     <span class="paired-actions">${controls?action('Ver últimas medidas','view-restored-measures'):''}${references?action('Ver cargas recuperadas','view-recovered-training'):''}</span>`;
  } catch {if(status.isConnected)status.textContent='No se pudo leer o restaurar el archivo.';}
  finally {delete status.dataset.busy;}
 }
@@ -722,14 +725,21 @@ function recordedTrainingSets(date) {
  return Object.entries(record.trainingSets||{}).filter(([,sets])=>Array.isArray(sets)&&sets.length)
    .map(([index,sets])=>({name:recordedExercise(record,index)||'Ejercicio guardado',sets}));
 }
-function recentTrainingCard() {
- const dates=storedTrainingDates();
+function recoveredTraining() {
  const references=Object.values(state.trainingReference||{});
- if(!dates.length&&references.length)return `<section class="card stack"><h2>Cargas de referencia</h2><p>Últimas cargas dictadas. Abre el ejercicio y toca Registrar series y cargas para añadir su referencia a la sesión.</p>
+ if(!references.length)return '';
+ return `<section class="card stack"><h2>Última actividad recuperada</h2><p>${references.length} ejercicios · última carga dictada de cada uno.</p>
  <ul>${references.map(item=>`<li>${esc(item.name)} · ${seriesNumber.format(item.weight)} ${item.unit} · ${item.reps} rep.</li>`).join('')}</ul></section>`;
+}
+function showRecoveredTraining() {
+ openDialog(`<div class="stack">${recoveredTraining()||'<p>Esta ficha todavía no tiene cargas recuperadas.</p>'}${action('Cerrar','close')}</div>`);
+}
+function recentTrainingCard() {
+ const dates=storedTrainingDates(),recovered=recoveredTraining();
+ if(!dates.length&&recovered)return recovered;
  if(!dates.length)return `<section class="card stack"><h2>Último entrenamiento guardado</h2><p>Esta ficha no contiene series guardadas. Puedes buscar si quedaron en otra ficha desde Hoy.</p>${action('Buscar historial en este dispositivo','find-local-history')}</section>`;
  const latest=dates[0];
- return `<section class="card stack"><h2>Último entrenamiento guardado</h2><p>${esc(programmeDateLabel(latest))}</p>
+ return `${recovered}<section class="card stack"><h2>Último entrenamiento guardado</h2><p>${esc(programmeDateLabel(latest))}</p>
  ${recordedTrainingSets(latest).map(({name,sets})=>`<section class="empty"><h3>${esc(name)}</h3>${seriesSummary(sets)}</section>`).join('')}
  ${dates.length>1?action('Ver sesiones anteriores','view-training-history',latest):''}</section>`;
 }
@@ -746,7 +756,7 @@ function todayTrainingAndJournal(record) {
  const done=Object.values(record.training||{}).filter(Boolean).length;
  const latestVideo=Object.values(record.trainingVideos||{}).flat().map(video=>video.at).sort().at(-1);
  const lastActivity=Object.values(record.trainingAt||{}).filter(Boolean).sort().at(-1);
- return `<section class="card ui-card"><div class="row between"><h2>Entrenamiento</h2>${action('Empezar','start-training','','primary')}</div>${done?`<p>${done} actividad(es) realizadas${lastActivity?' · '+esc(stampLabel(lastActivity)):''}</p>`:''}${latestVideo?`<p>Video guardado · ${esc(stampLabel(latestVideo))}</p>`:''}${storedTrainingDates().length?action('Ver último entrenamiento','view-training-history'):''}</section>
+ return `<section class="card ui-card"><div class="row between"><h2>Entrenamiento</h2>${action('Empezar','start-training','','primary')}</div>${done?`<p>${done} actividad(es) realizadas${lastActivity?' · '+esc(stampLabel(lastActivity)):''}</p>`:''}${latestVideo?`<p>Video guardado · ${esc(stampLabel(latestVideo))}</p>`:''}${storedTrainingDates().length?action('Ver último entrenamiento','view-training-history'):''}${Object.keys(state.trainingReference||{}).length?action('Ver última actividad recuperada','view-recovered-training'):''}</section>
  <section class="card ui-card journal-card"><h2>Cuestionario diario</h2>${journal?`<p>Registrado · ${esc(stampLabel(journal.at))}</p>`:'<p>Registra cómo dormiste y cómo te sentiste hoy.</p>'}${action(journal?'Ver cuestionario':'Responder','journal','','primary')}</section>`;
 }
 function trainingStrip() {
