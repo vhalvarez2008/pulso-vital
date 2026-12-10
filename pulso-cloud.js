@@ -20,24 +20,33 @@ function cloudStatus(text) {
   cloudStamp=text;
   document.querySelectorAll('[data-cloud-status]').forEach(node=>node.textContent=text);
 }
-function cloudCanUse() {
-  return Boolean(client&&!client.archived&&(account?.role==='admin'||(account?.role==='client'&&account.clientId===client.id)));
+function cloudProfile() {
+  if(client&&!client.archived&&(account?.role==='admin'||(account?.role==='client'&&account.clientId===client.id)))return client;
+  if(account?.role!=='admin'||client||storageKey!==personalKey)return null;
+  const binding=cloudBinding();
+  const hasHistory=Object.values(state.days||{}).some(day=>day.weight!=null||day.water!=null||
+    Object.keys(day.entries||{}).length||Object.keys(day.measures||{}).length||Object.keys(day.trainingSets||{}).length);
+  if(!binding&&!hasHistory)return null;
+  return {id:binding?.profileId||null,name:account.displayName||state.profile?.name||'Mi registro personal',kind:'personal'};
 }
-function cloudScreen(reconnect=false) {
-  const connected=!reconnect&&cloudCanUse()&&cloudBinding()?.session?.refresh_token;
-  if(account?.role==='admin'&&!cloudCanUse()){
-    const available=clients.filter(person=>!person.archived);
+function cloudCanUse(){return Boolean(cloudProfile());}
+function cloudScreen(reconnect=false,choosePersonal=false) {
+  const profile=cloudProfile();
+  const connected=!reconnect&&profile&&cloudBinding()?.session?.refresh_token;
+  const available=account?.role==='admin'?clients.filter(person=>!person.archived):[];
+  if(account?.role==='admin'&&!client&&!connected&&!reconnect&&!choosePersonal&&(!profile||available.length)){
     return `<section class="stack"><h2>Sincronizar con la nube</h2><p>Elige la ficha que quieres sincronizar.</p>
+      ${profile?action('Conectar mi registro personal','cloud-open-personal'):''}
       ${available.length?available.map(person=>`<a class="button-link" href="${esc(clientLink(person.id,'Programa',dateKey())+'#cloud-link')}">${esc(person.name)}</a>`).join(''):'<p>En este navegador todavía no hay fichas activas.</p>'}
       ${action('Cerrar','close')}</section>`;
   }
   return `<section class="stack"><h2>Sincronizar con la nube</h2>
-  ${cloudCanUse()?`<p>Ficha: <strong>${esc(client.name)}</strong></p>`:''}
+  ${profile?`<p>${profile.kind==='personal'?'Registro personal':'Ficha'}: <strong>${esc(profile.name)}</strong></p>`:''}
   <p data-cloud-status role="status">${esc(connected?cloudSummary():'Usa el mismo correo de nube para recuperar tu historial en otro teléfono.')}</p>
   ${connected?`<div class="paired-actions">${action('Sincronizar ahora','cloud-sync-now','','primary')}${action('Volver a conectar','cloud-reconnect')}</div>`:
     `<form id="cloud-access" class="stack"><p>Al conectar, la ficha, los registros y las fotos de Pulso Vital se guardarán en tu espacio privado de Supabase.</p><label>Correo para la nube<input name="email" type="email" autocomplete="email" required></label>
     <label>Contraseña de la nube<input name="password" type="password" autocomplete="current-password" minlength="8" required></label>
-    <div class="paired-actions"><button class="primary" name="mode" value="login">${account?'Conectar esta ficha':'Recuperar mi ficha'}</button>
+    <div class="paired-actions"><button class="primary" name="mode" value="login">${profile?.kind==='personal'?'Conectar este registro':account?'Conectar esta ficha':'Recuperar mi ficha'}</button>
     ${account?'<button name="mode" value="signup">Crear acceso de nube</button>':''}</div></form>`}
   ${action('Cerrar','close')}</section>`;
 }
@@ -111,8 +120,8 @@ function startCloudSync(delay=1500,media=false) {
 async function runCloudSync() {
   if(cloudTask){startCloudSync(1500);return;}
   if(demo||!cloudCanUse())return;
-  const scope=storageKey,person=client,binding=cloudBinding(scope);
-  if(!binding?.session||!navigator.onLine){
+  const scope=storageKey,person=cloudProfile(),binding=cloudBinding(scope);
+  if(!binding?.session||!person?.id||!navigator.onLine){
     if(binding?.session)cloudStatus('Guardado en el teléfono · se sincronizará al volver internet.');
     return;
   }
@@ -121,7 +130,7 @@ async function runCloudSync() {
     try{
       const session=await validCloudSession(binding,scope);
       const current=await cloudVault(session),remote=current?.payload;
-      if(scope!==storageKey||client?.id!==person.id)return;
+      if(scope!==storageKey||cloudProfile()?.id!==person.id)return;
       if(remote?.profile?.id&&remote.profile.id!==person.id)throw Error('Este correo ya está vinculado a otra ficha de Pulso Vital.');
       const previous=cloudContext?.scope===scope?cloudContext:await photoTransaction('readonly',store=>store.get('pulso:cloud-context'));
       const context=previous?.scope===scope&&previous.uid===session.user.id?previous:null;
@@ -129,10 +138,10 @@ async function runCloudSync() {
       const checkMedia=cloudMediaChanged||!context||!Object.keys(context.localMedia||{}).length;
       cloudMediaChanged=false;
       const localMedia=await cloudMediaSnapshot(session,remote?.media||{},context?.localMedia||{},checkMedia);
-      if(scope!==storageKey||client?.id!==person.id)return;
+      if(scope!==storageKey||cloudProfile()?.id!==person.id)return;
       const history=mergeLocalRecord(context?.record,captured,remote?.record||{});
       const media=mergeLocalRecord(context?.localMedia,localMedia,remote?.media||{});
-      const payload={format:1,profile:{id:person.id,name:person.name,enrollment:person.enrollment},record:history,media};
+      const payload={format:1,profile:{id:person.id,name:person.name,enrollment:person.enrollment,kind:person.kind||(person.cloudRecoveredPersonal?'personal':undefined)},record:history,media};
       const dirty=!remote||JSON.stringify(payload)!==JSON.stringify(remote);
       if(dirty){
         const rows=current
@@ -140,7 +149,7 @@ async function runCloudSync() {
           :await cloudRequest('/rest/v1/pulso_vault',{method:'POST',session,body:{payload},headers:{Prefer:'return=representation'}});
         if(!rows?.length){cloudMediaChanged=true;startCloudSync(700);return;}
       }
-      if(scope!==storageKey||client?.id!==person.id)return;
+      if(scope!==storageKey||cloudProfile()?.id!==person.id)return;
       applyingCloud=true;
       try {
         const latest=readLocalRecord(scope);
@@ -164,7 +173,7 @@ async function runCloudSync() {
       applyingCloud=true;
       try {await photoTransaction('readwrite',store=>store.put(cloudContext,'pulso:cloud-context'));}
       finally {applyingCloud=false;}
-      saveCloudBinding(scope,{session,syncedAt:stamp()});
+      saveCloudBinding(scope,{...binding,session,syncedAt:stamp()});
       refreshLocalView();
       if(page==='Progreso'&&!dialog.open)render();
       cloudStatus('Sincronizado con la nube · '+new Date().toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digit'}));
@@ -190,7 +199,7 @@ async function restoreCloudProfile(session,vault) {
   localStorage.setItem(scope,JSON.stringify(next));
   await writeCloudProfileObject(person.id,'pulso:cloud-context',{scope,uid:session.user.id,record:payload.record,localMedia:{}});
   const existing=clients.find(item=>item.id===person.id);
-  if(!existing&&!persistClients([...clients,{...person,id:person.id,name:String(person.name||'Mi ficha'),archived:false}]))throw Error('No se pudo guardar la ficha.');
+  if(!existing&&!persistClients([...clients,{id:person.id,name:String(person.name||'Mi ficha'),enrollment:person.enrollment,cloudRecoveredPersonal:person.kind==='personal',archived:false}]))throw Error('No se pudo guardar la ficha.');
   const nextAccounts=Object.assign(readAccounts(),{[username]:{username,role:'client',clientId:person.id,cloud:true}});
   localStorage.setItem(accessKey,JSON.stringify(nextAccounts));
   saveCloudBinding(scope,{session});
@@ -236,10 +245,14 @@ async function handleCloudAccess(form,data,mode) {
     const vault=await cloudVault(session);
     if(scope!==storageKey||account!==who||!dialog.open)return;
     if(!account){await restoreCloudProfile(session,vault);return;}
-    if(!cloudCanUse())throw Error('Selecciona primero la ficha que quieres conectar.');
-    if(vault?.payload?.profile?.id&&vault.payload.profile.id!==client.id)throw Error('Ese correo ya está vinculado a otra ficha.');
+    const profile=cloudProfile();
+    if(!profile)throw Error('Selecciona primero la ficha que quieres conectar.');
+    const personal=profile.kind==='personal';
+    if(vault?.payload?.profile?.id&&vault.payload.profile.id!==profile.id)
+      throw Error('Este correo ya tiene otro registro en la nube. Usa Recuperar mi ficha desde la nube para abrirlo.');
     const same=previous?.session?.user?.id===session.user.id;
-    saveCloudBinding(scope,{...(same?previous:{}),session});
+    const profileId=personal?(profile.id||'personal-'+crypto.randomUUID()):undefined;
+    saveCloudBinding(scope,{...(same?previous:{}),session,profileId});
     form.reset();
     openDialog(cloudScreen());
     render();
