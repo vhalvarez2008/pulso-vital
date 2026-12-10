@@ -287,8 +287,8 @@ small{font-size:.9rem}
 </style>
 <script src="./jspdf.umd.min.js" defer></script>
 <script src="./programme-pdf.js" defer></script>
-<script src="./pulso-journal.js?v=117"></script>
-<script src="./pulso-cloud.js?v=117"></script>
+<script src="./pulso-journal.js?v=118"></script>
+<script src="./pulso-cloud.js?v=118"></script>
 <style>
 @media(max-width:760px){.mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.mobile-nav .nav-label{font-size:clamp(.58rem,2.9vw,.77rem)}}
 .meal-action-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35rem;margin-top:.65rem}.meal-action-strip button{min-width:0;min-height:44px;padding:.4rem .28rem;font-size:clamp(.71rem,2.8vw,.86rem);line-height:1.15;white-space:normal}.meal-record-time{display:block;margin-top:.35rem}.strength-bars{list-style:none;padding:0}.strength-bars li{margin:.6rem 0}.strength-bars meter{display:block;width:100%;height:1.3rem}.training-strip{display:flex;gap:.55rem;overflow-x:auto;padding:.25rem 0}.training-strip button{flex:0 0 auto}.training-strip button small{color:inherit}.journal-row{margin:.7rem 0}.compare-photos .fields{grid-template-columns:repeat(2,minmax(0,1fr))}.compare-photos img{width:100%;height:auto}.series-row .measure-controls{grid-template-columns:auto minmax(0,1fr) auto}.series-row .measure-controls button{padding:.35rem .55rem}
@@ -642,8 +642,9 @@ if (demo && !client && state.demoRevision !== 2) {
 function initialSection() {
   const requested=params.get('vista');
   if(seriesImportDraft)return 'Rutina';
-  if(requested==='Programa'&&!params.has('fecha')&&location.hash!=='#plan-publicado')return 'Hoy';
-  return sections.includes(requested)?requested:'Hoy';
+  if(['Clientes','Ayuda'].includes(requested)&&account?.role!=='admin')return 'Hoy';
+  if(requested==='Programa'&&account?.role!=='admin'&&!params.has('fecha')&&location.hash!=='#plan-publicado')return 'Hoy';
+  return sections.includes(requested)?requested:account?.role==='admin'?'Clientes':'Hoy';
 }
 const returnSection={};
 let page=initialSection();
@@ -847,7 +848,7 @@ function remindersForDay(record,key) {
   const rule=state.waterInterval;
   if(rule?.enabled) scheduled.push({time:rule.start,title:'Agua por intervalos',text:`Cada ${rule.minutes} min · de ${rule.start} a ${rule.end}`,interval:true});
   if(state.reminder&&!waterIntervalMatches(rule,state.reminder)) scheduled.push({time:state.reminder,title:'Agua',text:'Aviso a hora fija'});
-  return `<details class="card ui-card daily-reminders" data-fold="daily-reminders"><summary><strong>Recordatorios del día</strong><small>${scheduled.length?scheduled.length+' programados':'Sin avisos'}</small></summary><div class="reminder-details">${action('Configurar recordatorios','page','Ficha')}
+  return `<details class="card ui-card daily-reminders" data-fold="daily-reminders"><summary><strong>Recordatorios del día</strong><small>${scheduled.length?scheduled.length+' programados':'Sin avisos'}</small></summary><div class="reminder-details">${account?.role==='admin'?action('Configurar recordatorios','page','Ficha'):''}
     ${scheduled.length?scheduled.sort((a,b)=>a.time.localeCompare(b.time)).map(item=>`<details class="meal"><summary>${item.interval?'':esc(item.time)+' · '}${esc(item.title)}</summary><p>${esc(item.text)}</p>${item.answer?`<small>${esc(item.answer)}</small>`:''}
     ${item.id?`<div class="row meal-buttons">${action(item.answer?'Volver a pendiente':'✓ Lo hice','daily-manual',item.id)}${!item.answer?action('✕ No lo hice','daily-manual',item.id+'|skip'):''}</div>`:''}</details>`).join(''):'<p class="muted">No hay avisos programados para esta fecha.</p>'}
   </div></details>`;
@@ -916,10 +917,19 @@ function weeklyMenuEditor() {
 function programme() {
   return `${myProgrammeSummary()}${programmeCompliance()}${publishedCoachPlanCard()}
   <section class="card ui-card"><div class="row between"><h2>Informe de mi programa</h2>${action('Ver informes y descargar PDF','my-programme-report','','primary')}</div><p class="muted">Consulta tus comidas registradas, peso, medidas y gráficos por semanas o meses.</p></section>
-  ${assessedPlanCard()}
-  <section class="card ui-card"><h2>Ajustes y ayuda</h2><div class="compact-actions">${action('Ficha de seguimiento','page','Ficha')}${action('Ayuda','page','Ayuda')}${account?.role==='admin'?action('Clientes','page','Clientes'):''}</div>
-  ${account?.role==='admin'?`<div class="row">${action('Nombre del saludo','edit-account-display-name','','trend-report-link')}${action('Descargar o restaurar una copia','local-backup','','trend-report-link')}${action('Sincronizar con la nube','open-cloud','','trend-report-link')}</div>`:''}</section>
-  ${isTrialAccount()?trialProgrammeResources(state.trialAnswers||{}):''}`;
+  ${assessedPlanCard()}${isTrialAccount()?trialProgrammeResources(state.trialAnswers||{}):''}`;
+}
+function adminProgramme() {
+  const active=clients.filter(item=>!item.archived).length;
+  return `<section class="card stack"><h1>Administración</h1>
+    <p>${active} cliente(s) activo(s) · ${clients.length-active} archivado(s) en este navegador.</p>
+    <div class="paired-actions">${action('Ver clientes','page','Clientes','primary')}${action('Abrir planes y rutinas','page','Plan')}${action('Informes del registro abierto','my-programme-report')}</div>
+    ${client?`<div class="empty stack"><h2>${esc(client.name)}</h2><div class="paired-actions">${action('Crear o editar plan del cliente','open-client-plan',client.id,'primary')}${action('Editar ficha','page','Ficha')}${action('Ver progreso del cliente','page','Progreso')}</div>${publishedCoachPlanCard()}</div>`:
+      '<p>Abre una ficha en Clientes para crear y publicar su plan, ajustar la modalidad o consultar sus registros.</p>'}
+  </section>
+  <section class="card stack"><h2>Ajustes y ayuda</h2>
+    <div class="paired-actions">${action('Nombre del saludo','edit-account-display-name')}${action('Ayuda','page','Ayuda')}${action('Descargar o restaurar una copia','local-backup')}${action('Sincronizar con la nube','open-cloud')}</div>
+  </section>`;
 }
 const routineWeekdays=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
 function routineAt(index,record=state) {
@@ -2756,7 +2766,7 @@ async function handleAccessForm(form,data) {
     if(!user || user.cloud || await passwordHash(password,user.salt)!==user.hash) return feedback('Usuario o contraseña incorrectos.');
     if(user.role==='client'&&!clients.some(item=>item.id===user.clientId&&!item.archived)) return feedback('Este acceso está archivado o ya no está disponible.');
     sessionStorage.setItem(sessionKey,username);
-    const destination=clientLink(user.clientId,seriesImportDraft?'Rutina':'Hoy');
+    const destination=clientLink(user.clientId,seriesImportDraft?'Rutina':user.role==='admin'?'Clientes':'Hoy');
     const control=sundayMoveProposal().length?'&control-domingo='+encodeURIComponent(sundayMovesParam):'';
     location.replace(control?clientLink(user.clientId,'Progreso')+control:
       destination+(user.role==='admin'&&requestedEnrollmentStart?'&inicio-plan='+requestedEnrollmentStart:''));
@@ -3235,6 +3245,7 @@ function clientRows() {
   const matches=[...clients].filter(item=>normal(item.name).includes(normal(clientFilter.trim()))&&(
     !enrollmentFilter || (enrollmentFilter==='none'?!item.enrollment?.type:currentEnrollmentKey(item.enrollment?.type)===enrollmentFilter)))
     .sort((a,b)=>Number(!!a.archived)-Number(!!b.archived)||a.name.localeCompare(b.name,'es'));
+  if(!clients.length)return '<p>Este navegador todavía no tiene fichas en el directorio.</p>';
   if(!matches.length) return '<p class="muted">No hay clientes que coincidan con la búsqueda.</p>';
   return matches.map(item=>{
     const record=clientRecord(item.id);
@@ -3252,13 +3263,27 @@ function clientRows() {
     ${action('Eliminar','delete-client',item.id)}</div></div></details>`;
   }).join('');
 }
+function locallyRecoverableClients() {
+  const seen=new Set(clients.map(item=>item.id));
+  return Object.values(readAccounts()).flatMap(access=>{
+    if(access.role!=='client'||!access.clientId||seen.has(access.clientId))return [];
+    const record=clientRecord(access.clientId),name=String(record.profile?.name||'').trim();
+    if(!name&&!Object.keys(record.days||{}).length)return [];
+    seen.add(access.clientId);
+    return [{id:access.clientId,name:name||access.username}];
+  });
+}
 function clientPanel() {
+  const recoverable=locallyRecoverableClients();
   return `${sectionBanner('clients','Clientes','Busca fichas y consulta el avance de cada persona.','Asesora y cliente revisando un cuaderno juntos')}
-  <section class="card"><div class="row between"><h2>Directorio</h2><div class="row">${action('Ver ejemplo del 1 al 16','sample-period')}${action('Ver semana de ejemplo','sample-week')}${action('Añadir cliente','new-client','','primary')}</div></div>
+  <section class="card"><div class="row between"><h2>Directorio</h2>${action('Crear cliente','new-client','','primary')}</div>
   ${client?`<p><a href="${esc(clientLink(null,'Clientes'))}">Volver a mi registro personal</a></p>`:''}
-  <p class="muted">Aquí ves los registros guardados en este navegador.</p><div class="fields"><label>Buscar por nombre<input id="client-search" type="search" value="${esc(clientFilter)}" placeholder="Nombre del cliente"></label>
+  <p class="muted">Aquí aparecen las fichas de este navegador. Abre el nombre de un cliente para ver sus controles o crear su plan.</p><div class="fields"><label>Buscar por nombre<input id="client-search" type="search" value="${esc(clientFilter)}" placeholder="Nombre del cliente"></label>
   <label>Filtrar por modalidad<select id="enrollment-filter"><option value="">Todas</option><option value="none" ${enrollmentFilter==='none'?'selected':''}>Sin asignar</option>${Object.entries(enrollmentTypes).map(([key,type])=>`<option value="${key}" ${enrollmentFilter===key?'selected':''}>${type.label}</option>`).join('')}</select></label></div>
-  <div id="client-results">${clientRows()}</div></section>`;
+  <div id="client-results">${clientRows()}</div>
+  ${recoverable.length?`<details><summary>Fichas guardadas fuera del directorio (${recoverable.length})</summary>
+    <p>Quedan registros locales de estas fichas. Volver a mostrarlas conserva su historial.</p><div class="paired-actions">
+    ${recoverable.map(item=>action('Mostrar '+esc(item.name),'show-local-client',item.id)).join('')}</div></details>`:''}</section>`;
 }
 function pricesCard() {
   const choices=Object.values(enrollmentTypes).filter(type=>type.price);
@@ -3295,7 +3320,7 @@ function learningGuide() {
     ['Guarda tu informe','Desde el resultado de prueba o desde Programa, toca Ver informe y guardar PDF. Pulsa Guardar PDF y elige Guardar como PDF en las opciones de impresión de tu dispositivo.']
   ],'tracking')}
   ${admin?helpSteps('5. Registrar un cliente y ofrecerle un plan',[
-    ['Crea una ficha','En Clientes toca Añadir cliente, escribe el nombre y elige la prueba gratis de 5 días o una de las duraciones del programa. También puedes cambiarlo después con Editar modalidad.'],
+    ['Crea una ficha','En Clientes toca Crear cliente, escribe el nombre y elige la prueba gratis de 5 días o una de las duraciones del programa. También puedes cambiarlo después con Editar modalidad.'],
     ['Configura el acceso de prueba','Busca a la persona, abre su nombre y toca Crear usuario y contraseña. En esta versión el acceso funciona en el mismo navegador. La prueba empieza con un test y luego habilita el registro durante los días asignados.'],
     ['Presenta las opciones','Muestra los precios de abajo y explica qué incluye el acompañamiento que tú ofreces. Cuando la persona elija, cambia su modalidad y fecha de inicio en Clientes.'],
     ['Haz seguimiento','Abre Clientes → Seguimiento diario para revisar pendientes y acordar el siguiente ajuste. Usa Informe PDF para guardar el reporte individual del período.'],
@@ -3310,7 +3335,7 @@ function help() {
   <section class="card help-links"><h2>Ir a una sección</h2><div class="help-grid">${[['Hoy','◷'],['Programa','▦'],['Rutina','◴'],['Progreso','↗'],['Ficha','≡'],['Clientes','◎']].filter(([name])=>name!=='Clientes'||account?.role!=='client').map(([name,icon])=>action(`<span aria-hidden="true">${icon}</span>${name}`,'page',name)).join('')}</div></section></div>
   ${learningGuide()}
   ${pricesCard()}
-  <section class="card"><h2>Dónde se guardan tus datos</h2><p>Se guardan en el navegador y dispositivo donde los ingresaste. Usa el mismo navegador y la misma dirección para continuar. El informe PDF puede compartirse como archivo.</p></section>`;
+  <section class="card"><h2>Dónde se guardan tus datos</h2><p>Las fichas se guardan en este navegador. Los registros vinculados a la nube se sincronizan al volver a tener conexión. Un respaldo personal no incluye automáticamente el directorio de clientes.</p></section>`;
 }
 function render() {
   if(account&&client) ensurePublishedCoachRoutines();
@@ -3332,7 +3357,7 @@ function render() {
     main.innerHTML=accountBar()+trialView();
     return;
   }
-  const content=({Hoy:today,Plan:dietPlanPage,Chat:chatPage,Programa:programme,Rutina:routinePage,Progreso:progress,Ficha:profile,Clientes:clientPanel,Ayuda:help})[page]();
+  const content=({Hoy:today,Plan:dietPlanPage,Chat:chatPage,Programa:account.role==='admin'?adminProgramme:programme,Rutina:routinePage,Progreso:progress,Ficha:profile,Clientes:clientPanel,Ayuda:help})[page]();
   mobileNav.hidden=false;
   const oldPage=main.dataset.page;
   const openPanels=['Hoy','Plan','Programa','Rutina','Progreso','Clientes'].includes(page)&&oldPage===page
@@ -3340,9 +3365,13 @@ function render() {
     :null;
   const version = ++renderVersion;
   main.dataset.page = page;
-  mobileNav.innerHTML = [['Hoy','⌂'],['Plan','▤'],['Progreso','↗'],['Chat','◇'],['Programa','▦']].map(([section,icon])=>
-    `<button type="button" data-action="page" data-arg="${section}" aria-current="${(section===page||(section==='Hoy'&&page==='Rutina'))?'page':'false'}"><span class="nav-icon" aria-hidden="true">${icon}</span><span class="nav-label">${section==='Programa'?'Mi programa':section}</span></button>`).join('');
-  const secondary=['Ficha','Ayuda','Rutina','Clientes'].includes(page);
+  const admin=account?.role==='admin';
+  const sectionsForRole=admin
+    ?[['Clientes','◎','Clientes'],['Hoy','⌂','Hoy'],['Progreso','↗','Progreso'],['Chat','◇','Chat'],['Programa','▦','Admin']]
+    :[['Hoy','⌂','Hoy'],['Plan','▤','Plan'],['Progreso','↗','Progreso'],['Chat','◇','Chat'],['Programa','▦','Mi programa']];
+  mobileNav.innerHTML = sectionsForRole.map(([section,icon,label])=>
+    `<button type="button" data-action="page" data-arg="${section}" aria-current="${(section===page||(section==='Hoy'&&page==='Rutina')||(admin&&section==='Programa'&&['Ficha','Ayuda','Plan'].includes(page)))?'page':'false'}"><span class="nav-icon" aria-hidden="true">${icon}</span><span class="nav-label">${label}</span></button>`).join('');
+  const secondary=['Ficha','Ayuda','Rutina'].includes(page);
   const back=secondary?action('← Volver','page',returnSection[page]||(page==='Rutina'?'Hoy':'Programa'),'subpage-back'):'';
   main.innerHTML = accountBar()+back+content;
   const coachForm=page==='Ficha'?main.querySelector('#coach-plan-form'):null;
@@ -3824,7 +3853,7 @@ document.addEventListener('change',async event=>{
   if(event.target.matches('[data-restore-backup]')){
     const file=event.target.files?.[0];
     event.target.value='';
-    if(file)await restoreLocalBackup(file);
+    if(file&&account?.role==='admin')await restoreLocalBackup(file);
     return;
   }
   if(event.target.matches('#camera-meal [data-meal-pick]')){
@@ -4591,7 +4620,7 @@ document.addEventListener('click',async event=>{
       break;
     }
     case 'page': {
-      if(!sections.includes(arg)||(arg==='Clientes'&&account.role!=='admin')) break;
+      if(!sections.includes(arg)||(['Clientes','Ayuda'].includes(arg)&&account.role!=='admin')) break;
       const previous=page;
       const previousDate=selected;
       const previousPhotoDate=progressPhotoDate;
@@ -4613,9 +4642,9 @@ document.addEventListener('click',async event=>{
       if(button.closest('#mobile-nav')) mobileNav.querySelector('[aria-current=page]')?.focus({preventScroll:true});
       break;
     }
-    case 'local-backup': showLocalBackup();return;
-    case 'download-local-backup': await downloadLocalBackup(button);return;
-    case 'choose-local-backup': dialog.querySelector('[data-restore-backup]')?.click();return;
+    case 'local-backup': if(account.role==='admin')showLocalBackup();return;
+    case 'download-local-backup': if(account.role==='admin')await downloadLocalBackup(button);return;
+    case 'choose-local-backup': if(account.role==='admin')dialog.querySelector('[data-restore-backup]')?.click();return;
     case 'view-recovered-training': showRecoveredTraining();return;
     case 'view-restored-measures':
       dialog.close();page='Progreso';render();document.querySelector('#body-measures')?.scrollIntoView();return;
@@ -4655,6 +4684,12 @@ document.addEventListener('click',async event=>{
       render();
       showCoachPlan(true);
       break;
+    }
+    case 'show-local-client': {
+      if(account.role!=='admin')break;
+      const item=locallyRecoverableClients().find(person=>person.id===arg);
+      if(item&&persistClients([...clients,{...item,archived:false}])){render();notify('Ficha visible en Clientes.');}
+      return;
     }
     case 'open-client-plan':openClientPlan(arg);break;
     case 'coach-plan-preview':showCoachPlan(true);break;

@@ -397,7 +397,7 @@ function quantityStep(key,label,value) {
 function coachChatKey(id=client?.id){return 'pulso-chat-v1:'+id;}
 function chatMessages(id=client?.id){try{return JSON.parse(localStorage.getItem(coachChatKey(id)))||[];}catch{return [];}}
 function chatPage() {
- if(!client) return '<section class="card"><h2>Chat</h2><p>Abre el chat desde la ficha de un cliente.</p>'+action('Ir a Clientes','page','Clientes')+'</section>';
+ if(!client) return '<section class="card"><h2>Chat</h2><p>Abre la ficha de una persona desde Clientes para ver la conversación.</p></section>';
  return `<section class="card stack"><h2>Chat con ${account.role==='admin'?esc(client.name):'mi coach'}</h2>
  <p class="muted">Conversación de este navegador. La mensajería entre dispositivos requiere conexión a un servidor.</p>
  <div id="chat-messages" class="stack">${chatMessages().map(item=>`<article class="empty"><small>${item.role==='admin'?'Coach':'Cliente'} · ${esc(stampLabel(item.at))}</small>
