@@ -830,19 +830,9 @@ function remindersForDay(record,key) {
     ${item.id?`<div class="row meal-buttons">${action(item.answer?'Volver a pendiente':'✓ Lo hice','daily-manual',item.id)}${!item.answer?action('✕ No lo hice','daily-manual',item.id+'|skip'):''}</div>`:''}</details>`).join(''):'<p class="muted">No hay avisos programados para esta fecha.</p>'}
   </div></details>`;
 }
-function userGreeting() {
-  const record=account?.role==='admin'&&client?readPersonalProfile():state.profile;
-  const linked=account?.role==='client'&&client?.id===account.clientId?client:null;
-  const name=String(linked?.name||record?.name||'').trim();
-  return name?'Hola, '+name:'Hola';
-}
-function readPersonalProfile() {
-  try {return readLocalRecord(personalKey).profile;}
-  catch {return null;}
-}
 function accountBar() {
   const context=account?.role==='admin'&&client?`<div class="account-context">Ficha de <strong>${esc(client.name)}</strong> · <a href="${esc(clientLink(null,'Clientes'))}">Volver a Clientes</a>${client.sample?' · Registros ficticios':' · '+action('Simular una semana','sample-week',client.id)}</div>`:'';
-  return `<div class="client-context account-bar"><div class="account-bar-line"><strong>${esc(userGreeting())}</strong>${action('Cerrar sesión','logout','','session-link')}</div>${context}</div>`;
+  return `<div class="client-context account-bar"><div class="account-bar-line"><strong>Hola</strong>${action('Cerrar sesión','logout','','session-link')}</div>${context}</div>`;
 }
 function today() {
   const record = day();

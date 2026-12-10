@@ -1,7 +1,7 @@
 'use strict';
 
 const prefix = 'pulso-vital-shell-';
-const cacheName = prefix + '101';
+const cacheName = prefix + '102';
 const shell = new URL('./index.html', self.location.href);
 const audioAssets = ['./aviso-descanso.mp3', './aviso-agua.mp3', './aviso-programado.mp3'];
 const pdfAssets = ['./jspdf.umd.min.js', './programme-pdf.js', './pulso-journal.js?v=101'];
