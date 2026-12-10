@@ -51,6 +51,38 @@ function recentDayLinks(record) {
  }
  return links.length?`<section class="card"><h2>Consultar registros por fecha</h2><div class="row">${links.join('')}</div></section>`:'';
 }
+function localDayStatus(date,record,keys) {
+ const hasPhoto=name=>{
+   const key=mealPhotoKey(date,name);
+   return keys?.some(value=>value===key||(typeof value==='string'&&value.startsWith(key+':')));
+ };
+ const kcal=intake(record).total;
+ const breakfast=record.entries?.Desayuno;
+ return [
+   ['Peso en ayunas',record.weight==null?'Sin valor guardado':format(record.weight)+' kg'],
+   ['Foto de la balanza',keys?(keys.includes(date+':weight')?'Guardada':'Sin foto guardada'):'No se pudo comprobar'],
+   ['Desayuno',breakfast?breakfast.status||'Registrado':'Sin registro'],
+   ['Foto del desayuno',keys?(hasPhoto('Desayuno')?'Guardada':'Sin foto guardada'):'No se pudo comprobar'],
+   ['Agua',record.water==null?'Sin registro':format(record.water)+' ml'],
+   ['Calorías',kcal==='—'?'Sin calorías registradas':kcal+' kcal']
+ ];
+}
+async function diagnoseDailyStorage() {
+ const date=selected,scope=storageKey;
+ openDialog(`<section class="stack"><h2>Datos guardados en este dispositivo</h2><p>${esc(client?.name||state.profile.name||'Ficha personal')} · ${esc(programmeDateLabel(date))}</p><div data-storage-check>Revisando…</div>${action('Cerrar','close')}</section>`);
+ const mount=dialog.querySelector('[data-storage-check]');
+ try {
+   const record=readLocalRecord(scope);
+   const keys=await photoTransaction('readonly',store=>store.getAllKeys()).catch(()=>null);
+   if(!mount.isConnected||scope!==storageKey)return;
+   const days=Object.keys(record.days).filter(key=>hasClientActivity(record.days[key]));
+   const mediaDates=(keys||[]).filter(key=>/^\d{4}-\d{2}-\d{2}:(weight$|meal:)/.test(String(key))).map(key=>key.slice(0,10));
+   const nearby=[...new Set([...days,...mediaDates])].filter(key=>key!==date&&validBodyMeasureDate(key))
+     .sort((a,b)=>Math.abs(elapsedDays(date,a))-Math.abs(elapsedDays(date,b))).slice(0,4);
+   mount.innerHTML=`<dl>${localDayStatus(date,record.days[date]||{},keys).map(([label,value])=>`<dt><strong>${label}</strong></dt><dd>${esc(value)}</dd>`).join('')}</dl>
+     ${nearby.length?`<h3>Otras fechas con registros</h3><div class="row">${nearby.map(key=>action(programmeDateLabel(key),'view-daily-date',key)).join('')}</div>`:'<p>No se encontraron registros diarios en otras fechas para esta ficha.</p>'}`;
+ } catch {if(mount.isConnected&&scope===storageKey)mount.textContent='No se pudieron leer los datos guardados de esta ficha.';}
+}
 async function showDailyEvidence(kind) {
  const date=selected, record=day(date), scope=storageKey;
  const meal=kind==='weight'?null:record.entries?.[kind];
