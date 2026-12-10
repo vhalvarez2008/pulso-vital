@@ -21,17 +21,49 @@ function dailyJournal(edit=false) {
  <div class="row">${action('Cancelar','close')}<button class="primary">Enviar cuestionario</button></div></form>`);
 }
 function mealPhotoKey(date,name){return date+':meal:'+name;}
+async function dailyPhotoKey(date,name,record) {
+ if(name==='weight')return date+':weight';
+ const base=mealPhotoKey(date,name);
+ if(record.mealPhotoIds?.[name])return record.mealPhotoIds[name];
+ const keys=await photoTransaction('readonly',store=>store.getAllKeys());
+ return keys.find(key=>key===base)||keys.find(key=>typeof key==='string'&&key.startsWith(base+':'))||base;
+}
+async function loadDailyPhotoEvidence(version) {
+ const date=selected;
+ const keys=await photoTransaction('readonly',store=>store.getAllKeys());
+ if(version!==renderVersion)return;
+ if(day(date).weight==null&&keys.includes(date+':weight')){
+   const slot=main.querySelector('[data-weight-photo-recovery]');
+   if(slot)slot.innerHTML=action('Ver foto de la balanza','daily-view','weight');
+ }
+ for(const button of main.querySelectorAll('[data-action="daily-retake"]')){
+   const name=button.dataset.arg,base=mealPhotoKey(date,name);
+   if(!keys.some(key=>key===base||(typeof key==='string'&&key.startsWith(base+':'))))continue;
+   button.dataset.action='daily-view';button.textContent='Ver foto';
+ }
+}
+function recentDayLinks(record) {
+ const links=[];
+ if(selected!==dateKey())links.push(action('Volver a hoy','view-daily-date',dateKey()));
+ if(record.weight==null&&!record.water&&!Object.keys(record.entries||{}).length){
+   const recent=Object.keys(state.days).filter(key=>key!==selected&&validBodyMeasureDate(key)&&hasClientActivity(day(key))).sort().reverse().slice(0,3);
+   links.push(...recent.map(key=>action(programmeDateLabel(key),'view-daily-date',key)));
+ }
+ return links.length?`<section class="card"><h2>Consultar registros por fecha</h2><div class="row">${links.join('')}</div></section>`:'';
+}
 async function showDailyEvidence(kind) {
  const date=selected, record=day(date), scope=storageKey;
  const meal=kind==='weight'?null:record.entries?.[kind];
  openDialog(`<section class="stack"><h2>${kind==='weight'?'Peso en ayunas':esc(kind)}</h2>
- <p>${kind==='weight'?`${format(record.weight)} kg · ${esc(stampLabel(record.weightAt))}`:
+ <p>${kind==='weight'?`${record.weight==null?'Peso sin valor guardado':format(record.weight)+' kg · '+esc(stampLabel(record.weightAt))}`:
    `${esc(meal?.status||'Foto de comida')} · ${esc(stampLabel(record.mealPhotos?.[kind]||meal?.at))}`}</p>
  ${meal?.items?.length?`<p>${esc(describe(meal.items))}</p>`:''}<div data-daily-evidence></div>
  <div class="paired-actions">${action('Repetir foto','daily-retake',kind)}${kind==='weight'?action('Editar peso','weight-manual'):''}${action('Cerrar','close','',kind==='weight'?'center-action':'')}</div></section>`);
  const slot=dialog.querySelector('[data-daily-evidence]');
  try {
-   const blob=await photoTransaction('readonly',store=>store.get(kind==='weight'?date+':weight':(record.mealPhotoIds?.[kind]||mealPhotoKey(date,kind))));
+   const key=await dailyPhotoKey(date,kind,record);
+   if(storageKey!==scope||!slot?.isConnected)return;
+   const blob=await photoTransaction('readonly',store=>store.get(key));
    if(blob&&slot?.isConnected&&storageKey===scope) appendLocalMedia(slot,blob,'img','Foto del registro');
  } catch {if(slot?.isConnected) slot.textContent='No se pudo leer la foto guardada.';}
 }
@@ -473,7 +505,7 @@ function complianceSummary(dates,title='Cumplimiento',photoKeys=null) {
 let dietTab='A';
 function todayWeight(record) {
  return `<section class="card ui-card accent-purple"><div class="row between"><h2>Peso en ayunas</h2>${record.weight==null?action('Tomar foto','camera-open','weight','primary'):action('Ver','daily-view','weight')}</div>
- <strong class="stat">${record.weight==null?'—':format(record.weight)+' kg'}</strong>${record.weight!=null?`<p>${esc(stampLabel(record.weightAt))}</p>`:action('Ingresar peso manualmente','weight-manual')}</section>`;
+ <strong class="stat">${record.weight==null?'—':format(record.weight)+' kg'}</strong>${record.weight!=null?`<p>${esc(stampLabel(record.weightAt))}</p>`:action('Ingresar peso manualmente','weight-manual')}<div data-weight-photo-recovery></div></section>`;
 }
 function mealEvidenceTime(record,name) {
  const timestamp=record.mealPhotos?.[name]||record.entries?.[name]?.at;

@@ -287,7 +287,7 @@ small{font-size:.9rem}
 </style>
 <script src="./jspdf.umd.min.js" defer></script>
 <script src="./programme-pdf.js" defer></script>
-<script src="./pulso-journal.js?v=98"></script>
+<script src="./pulso-journal.js?v=99"></script>
 <style>
 @media(max-width:760px){.mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.mobile-nav .nav-label{font-size:clamp(.58rem,2.9vw,.77rem)}}
 .meal-action-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35rem;margin-top:.65rem}.meal-action-strip button{min-width:0;min-height:44px;padding:.4rem .28rem;font-size:clamp(.71rem,2.8vw,.86rem);line-height:1.15;white-space:normal}.meal-record-time{display:block;margin-top:.35rem}.strength-bars{list-style:none;padding:0}.strength-bars li{margin:.6rem 0}.strength-bars meter{display:block;width:100%;height:1.3rem}.training-strip{display:flex;gap:.55rem;overflow-x:auto;padding:.25rem 0}.training-strip button{flex:0 0 auto}.journal-row{margin:.7rem 0}.compare-photos .fields{grid-template-columns:repeat(2,minmax(0,1fr))}.compare-photos img{width:100%;height:auto}.series-row .measure-controls{grid-template-columns:auto minmax(0,1fr) auto}.series-row .measure-controls button{padding:.35rem .55rem}
@@ -586,8 +586,21 @@ const personalKey = demo ? 'mi-programa-demo-v1' : 'mi-programa-v1';
 const clientKey = id => clientsKey+':'+id;
 const photosKey = id => id ? clientKey(id)+':fotos' : demo?'mi-programa-fotos-demo':'mi-programa-fotos';
 let storageKey = client ? clientKey(client.id) : personalKey;
-let state = blank();
-try { state = {...state,...JSON.parse(localStorage.getItem(storageKey))}; } catch {}
+function readLocalRecord(key) {
+  const raw=localStorage.getItem(key);
+  if(raw===null)return blank();
+  const record=JSON.parse(raw);
+  if(!record||typeof record!=='object'||Array.isArray(record))throw Error('Registro local inválido');
+  return {...blank(),...record};
+}
+let storedState=blank();
+let state=blank();
+function loadLocalRecord(key) {
+  try {storedState=readLocalRecord(key);}
+  catch {storedState=blank();}
+  state=structuredClone(storedState);
+}
+loadLocalRecord(storageKey);
 const dateKey = (date = new Date()) => [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
 const parseDate = key => new Date(key+'T12:00:00');
 const proposedStart=params.get('inicio-plan')||'';
@@ -611,6 +624,7 @@ let page = sections.includes(requestedPage) ? requestedPage : seriesImportDraft?
 let clientFilter = '';
 const requestedDate = params.get('fecha');
 let selected = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate || '') && !isNaN(parseDate(requestedDate)) ? requestedDate : dateKey();
+let lastTodayDate=dateKey();
 let reportRange='week';
 let progressPhotoDate='';
 let progressMetric=0;
@@ -639,9 +653,27 @@ function intake(record) {
   const amount=known.reduce((sum,value)=>sum+value,0);
   return {total:known.length ? format(amount) : '—',amount,missing:items.length-known.length};
 }
+function mergeLocalRecord(previous, edited, stored) {
+  if(Object.is(previous,edited)||JSON.stringify(previous)===JSON.stringify(edited))return stored;
+  if(edited===undefined)return undefined;
+  const object=value=>value!=null&&typeof value==='object'&&!Array.isArray(value);
+  if(!object(edited)||(previous!==undefined&&!object(previous))||(stored!==undefined&&!object(stored)))return edited;
+  const keys=new Set([...Object.keys(previous||{}),...Object.keys(edited),...Object.keys(stored||{})]);
+  return Object.fromEntries([...keys].flatMap(key=>{
+    const value=mergeLocalRecord(previous&&Object.hasOwn(previous,key)?previous[key]:undefined,
+      Object.hasOwn(edited,key)?edited[key]:undefined,stored&&Object.hasOwn(stored,key)?stored[key]:undefined);
+    return value===undefined?[]:[[key,value]];
+  }));
+}
 function save() {
-  try {localStorage.setItem(storageKey,JSON.stringify(state));}
-  catch {notify('El navegador no pudo guardar los datos.'); return false;}
+  try {
+    const latest=readLocalRecord(storageKey);
+    const merged=mergeLocalRecord(storedState,state,latest);
+    localStorage.setItem(storageKey,JSON.stringify(merged));
+    storedState=structuredClone(merged);
+    for(const key of Object.keys(state))if(!Object.hasOwn(merged,key))delete state[key];
+    Object.assign(state,merged);
+  } catch {notify('El navegador no pudo guardar los datos.'); return false;}
   return true;
 }
 function notify(message) {
@@ -805,7 +837,7 @@ function today() {
   const record = day();
   const totals = intake(record);
   return `<section class="hero"><div class="hero-content"><p>${esc(pretty(selected))}${demo?" · Demo personal":""}</p><h1>Hoy</h1><p>Consulta tu menú y registra lo que hiciste.</p>${action('▶ Probar aviso hablado','speak')}</div><div class="hero-photo" aria-hidden="true"></div></section>
-  <div class="grid"><div>${todayWeight(record)}<section class="card ui-card"><div class="row between"><h2>Alimentación</h2>${dateField}</div>
+  <div class="grid"><div>${todayWeight(record)}${recentDayLinks(record)}<section class="card ui-card"><div class="row between"><h2>Alimentación</h2>${dateField}</div>
   <label class="compact week-choice" data-choice="${menuChoice()}">Menú del día<select id="menu">${menuOptions(menuChoice())}</select></label>
   ${Object.entries(meals).map(([name,time])=>{
     const entry = record.entries?.[name];
@@ -2659,7 +2691,7 @@ function openClientPlan(id) {
   }
   client=person;
   storageKey=clientKey(id);
-  state={...blank(),...clientRecord(id)};
+  loadLocalRecord(storageKey);
   page='Ficha';
   if(dialog.open) dialog.close();
   history.replaceState(null,'',clientLink(id,'Ficha')+'#coach-plan');
@@ -3234,6 +3266,7 @@ function render() {
   if (main.querySelector('#selected')) main.querySelector('#selected').value=selected;
   if(page==='Progreso'){loadPhotos(version).catch(()=>notify('No se pudieron abrir las fotos locales.'));loadPhotoPairs(version).catch(()=>notify('No se pudo abrir la comparación.'));}
   if(page==='Progreso'||page==='Programa') loadCompliance(version).catch(()=>{});
+  if(page==='Hoy') loadDailyPhotoEvidence(version).catch(()=>{});
   if(page==='Chat') loadChatAudio(version).catch(()=>notify('No se pudieron abrir los audios.'));
 }
 const decimalInput=value=>{
@@ -3393,17 +3426,25 @@ dialog.addEventListener('cancel',()=>{stopCamera();cancelVoiceCapture();});
 dialog.addEventListener('close',cancelVoiceCapture);
 window.addEventListener('storage',event=>{if(page==='Chat'&&account&&client&&!dialog.open&&event.key===coachChatKey()) render();});
 window.addEventListener('pagehide',()=>{stopCamera();cancelVoiceCapture();});
-window.addEventListener('storage',event=>{
-  if(account?.role!=='client'||event.key!==storageKey||!event.newValue) return;
+function refreshLocalView() {
+  if(!account||dialog.open||activeDictation)return;
   try {
-    const incoming=JSON.parse(event.newValue);
-    const next=incoming.coachPlan;
-    if(JSON.stringify(state.coachPlan?.published)===JSON.stringify(next?.published)) return;
-    state.coachPlan=next;
-    state.coachRoutineEntries=incoming.coachRoutineEntries;
-    if(['Plan','Programa','Rutina'].includes(page)&&!dialog.open) render();
+    const latest=readLocalRecord(storageKey);
+    const now=dateKey();
+    const rollover=page==='Hoy'&&selected===lastTodayDate&&selected!==now;
+    const changed=JSON.stringify(latest)!==JSON.stringify(storedState);
+    lastTodayDate=now;
+    if(rollover)selected=now;
+    if(changed){
+      state=mergeLocalRecord(storedState,state,latest);
+      storedState=structuredClone(latest);
+    }
+    if(changed||rollover)render();
   } catch {}
-});
+}
+window.addEventListener('storage',event=>{if(event.key===storageKey&&event.newValue)refreshLocalView();});
+window.addEventListener('pageshow',event=>{if(event.persisted)refreshLocalView();});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshLocalView();});
 function openDialog(html) {
   dialog.innerHTML = html;
   if (!dialog.open) dialog.showModal();
@@ -3884,7 +3925,7 @@ document.addEventListener('submit',event=>{
       previousPhotos?.then(db=>db.close()).catch(()=>{});
       client=item;
       storageKey=clientKey(item.id);
-      state=blank();
+      loadLocalRecord(storageKey);
       state.profile={name};
       state.intakePrefill=body;
       selected=dateKey();
@@ -4438,6 +4479,9 @@ document.addEventListener('click',async event=>{
       if(button.closest('#mobile-nav')) mobileNav.querySelector('[aria-current=page]')?.focus({preventScroll:true});
       break;
     }
+    case 'view-daily-date':
+      if(!validBodyMeasureDate(arg))return;
+      selected=arg;render();window.scrollTo(0,0);return;
     case 'report-day':selected=arg;reportRange='day';render();window.scrollTo(0,0);break;
     case 'open-sample-day':selected=arg;page='Hoy';render();window.scrollTo(0,0);break;
     case 'client-report':showClientReport(...arg.split('|'));break;
