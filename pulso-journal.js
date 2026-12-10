@@ -154,7 +154,7 @@ async function findLocalHistory() {
 }
 const backupMediaKey=/^(?:\d{4}-\d{2}-\d{2}:(?:[0-3]|weight|meal:[^:]+(?::[a-f0-9-]+)?)|exercise-video:[a-f0-9-]+)$/i;
 const backupMediaTypes=/^(?:image\/(?:jpeg|png|webp|gif|avif|heic|heif)|video\/(?:webm|mp4|quicktime|ogg)(?:;.*)?)$/i;
-const backupDayFields=['weight','weightAt','water','entries','mealPhotos','mealPhotoIds','measures','bodyPhotos','training','trainingSets','trainingSetExercises','trainingAt','trainingVideos','activities','journal','observation','reminderAnswers'];
+const backupDayFields=['weight','weightAt','water','entries','mealPhotos','mealPhotoIds','measures','bodyPhotos','training','trainingDayStatus','trainingSets','trainingSetExercises','trainingAt','trainingVideos','activities','journal','observation','reminderAnswers'];
 function backupRecord(record) {
  const days=Object.fromEntries(Object.entries(record.days||{}).filter(([date,row])=>/^\d{4}-\d{2}-\d{2}$/.test(date)&&row&&typeof row==='object'&&!Array.isArray(row))
    .map(([date,row])=>[date,Object.fromEntries(backupDayFields.filter(key=>Object.hasOwn(row,key)).map(key=>[key,row[key]]))]));
@@ -686,6 +686,32 @@ async function loadPhotoPairs(version) {
    }
  }
 }
+function localHistoryStatus() {
+ return `<details class="card" data-fold="local-history-status"><summary>Historial guardado en este teléfono</summary>
+ <div data-local-history-status><p>Comprobando los registros de esta ficha…</p></div></details>`;
+}
+function storedHistorySummary(record,keys) {
+ const days=Object.keys(record.days||{}).filter(date=>validBodyMeasureDate(date)).sort();
+ const weighIns=days.filter(date=>record.days[date].weight!=null&&Number(record.days[date].weight)>0);
+ const measuredDates=days.filter(date=>Object.values(record.days[date].measures||{}).some(value=>Number(value)>0));
+ const photos=storedPoseDates(keys||[]);
+ const photoDates=[...photos.keys()].filter(date=>validBodyMeasureDate(date));
+ const controls=[...new Set([...measuredDates,...photoDates])].sort().reverse();
+ const references=Object.keys(record.trainingReference||{}).length;
+ return `<p><strong>${weighIns.length} pesaje(s)</strong>${weighIns.length?' · '+esc(programmeDateLabel(weighIns[0]))+' a '+esc(programmeDateLabel(weighIns.at(-1))):''}</p>
+ <p><strong>${measuredDates.length} fecha(s) con medidas</strong> · ${keys?`<strong>${photoDates.length} fecha(s) con fotos corporales</strong>`:'Fotos sin comprobar'}</p>
+ ${controls.length?`<ul>${controls.map(date=>`<li>${esc(programmeDateLabel(date))} · ${measuredDates.includes(date)?'Medidas guardadas':'Sin medidas'} · ${keys?(photos.get(date)?.size||0)+'/'+poses.length+' fotos':'Fotos sin comprobar'}</li>`).join('')}</ul>`:''}
+ <p><strong>${references} carga(s) recuperada(s) de ejercicio</strong></p>`;
+}
+async function loadLocalHistoryStatus(version) {
+ const slot=main.querySelector('[data-local-history-status]');
+ if(!slot)return;
+ try {
+   const record=readLocalRecord(storageKey);
+   const keys=await photoTransaction('readonly',store=>store.getAllKeys()).catch(()=>null);
+   if(version===renderVersion&&slot.isConnected)slot.innerHTML=storedHistorySummary(record,keys);
+ } catch {if(version===renderVersion&&slot.isConnected)slot.textContent='No se pudo leer el historial de esta ficha.';}
+}
 function strengthProgress(dates) {
  const groups=new Map();
  for(const date of dates) for(const [index,sets] of Object.entries(day(date).trainingSets||{})) {
@@ -757,7 +783,7 @@ function showRecoveredTraining() {
 function recentTrainingCard() {
  const dates=storedTrainingDates(),recovered=recoveredTraining();
  if(!dates.length&&recovered)return recovered;
- if(!dates.length)return `<section class="card stack"><h2>Último entrenamiento guardado</h2><p>Esta ficha no contiene series guardadas. Puedes buscar si quedaron en otra ficha desde Hoy.</p>${action('Buscar historial en este dispositivo','find-local-history')}</section>`;
+ if(!dates.length)return `<section class="card stack"><h2>Último entrenamiento guardado</h2><p>Esta ficha no contiene series guardadas. Puedes buscar si quedaron en otra ficha desde Hoy.</p>${action('Ir a Progreso','page','Progreso')}</section>`;
  const latest=dates[0];
  return `${recovered}<section class="card stack"><h2>Último entrenamiento guardado</h2><p>${esc(programmeDateLabel(latest))}</p>
  ${recordedTrainingSets(latest).map(({name,sets})=>`<section class="empty"><h3>${esc(name)}</h3>${seriesSummary(sets)}</section>`).join('')}
@@ -779,9 +805,29 @@ function todayTrainingAndJournal(record) {
  return `<section class="card ui-card"><div class="row between"><h2>Entrenamiento</h2>${action('Empezar','start-training','','primary')}</div>${done?`<p>${done} actividad(es) realizadas${lastActivity?' · '+esc(stampLabel(lastActivity)):''}</p>`:''}${latestVideo?`<p>Video guardado · ${esc(stampLabel(latestVideo))}</p>`:''}${storedTrainingDates().length?action('Ver último entrenamiento','view-training-history'):''}${Object.keys(state.trainingReference||{}).length?action('Ver última actividad recuperada','view-recovered-training'):''}</section>
  <section class="card ui-card journal-card"><h2>Cuestionario diario</h2>${journal?`<p>Registrado · ${esc(stampLabel(journal.at))}</p>`:'<p>Registra cómo dormiste y cómo te sentiste hoy.</p>'}${action(journal?'Ver cuestionario':'Responder','journal','','primary')}</section>`;
 }
+function trainingDayStatus(date,exercises) {
+ const record=day(date),status=record.trainingDayStatus;
+ if(status==='skipped')return 'No hice ejercicio';
+ if(status==='done')return 'Realizado';
+ const completed=exercises.filter(({index})=>record.training?.[index]).length;
+ if(exercises.length&&completed===exercises.length)return 'Realizado';
+ if(completed||exercises.some(({index})=>record.trainingSets?.[index]?.length))return 'Parcial';
+ return 'Pendiente';
+}
+function trainingDayActions(date) {
+ if(!validBodyMeasureDate(date))return '';
+ const current=day(date).trainingDayStatus;
+ return `<div class="paired-actions">
+ ${current==='done'?action('Quitar marca de realizado','training-day-status',date+'|reset'):action('Marcar día realizado','training-day-status',date+'|done')}
+ ${current==='skipped'?action('Quitar marca de no realizado','training-day-status',date+'|reset'):action('No hice ejercicio','training-day-status',date+'|skipped')}
+ </div>`;
+}
 function trainingStrip() {
  return `<section class="card"><h2>Entrenamiento</h2><p>¿Qué día vas a entrenar?</p><div class="training-strip">
- ${routineGroups().map(({day,title},i)=>action('Día '+(i+1)+' · '+esc(title),'start-training',shift(monday(selected),day)+'|'+day,trainingDayFilter===day?'primary':'')).join('')||'<p>Sin sesiones asignadas para esta semana.</p>'}</div></section>`;
+ ${routineGroups().map(({day,title,exercises},i)=>{
+   const date=shift(monday(selected),day);
+   return action('Día '+(i+1)+' · '+esc(title)+'<br><small>'+trainingDayStatus(date,exercises)+'</small>','start-training',date+'|'+day,trainingDayFilter===day?'primary':'');
+ }).join('')||'<p>Sin sesiones asignadas para esta semana.</p>'}</div></section>`;
 }
 function dietPlanPage() {
  const plans=publishedCoachPlans();
