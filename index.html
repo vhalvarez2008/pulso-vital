@@ -287,8 +287,8 @@ small{font-size:.9rem}
 </style>
 <script src="./jspdf.umd.min.js" defer></script>
 <script src="./programme-pdf.js" defer></script>
-<script src="./pulso-journal.js?v=116"></script>
-<script src="./pulso-cloud.js?v=116"></script>
+<script src="./pulso-journal.js?v=117"></script>
+<script src="./pulso-cloud.js?v=117"></script>
 <style>
 @media(max-width:760px){.mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.mobile-nav .nav-label{font-size:clamp(.58rem,2.9vw,.77rem)}}
 .meal-action-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35rem;margin-top:.65rem}.meal-action-strip button{min-width:0;min-height:44px;padding:.4rem .28rem;font-size:clamp(.71rem,2.8vw,.86rem);line-height:1.15;white-space:normal}.meal-record-time{display:block;margin-top:.35rem}.strength-bars{list-style:none;padding:0}.strength-bars li{margin:.6rem 0}.strength-bars meter{display:block;width:100%;height:1.3rem}.training-strip{display:flex;gap:.55rem;overflow-x:auto;padding:.25rem 0}.training-strip button{flex:0 0 auto}.training-strip button small{color:inherit}.journal-row{margin:.7rem 0}.compare-photos .fields{grid-template-columns:repeat(2,minmax(0,1fr))}.compare-photos img{width:100%;height:auto}.series-row .measure-controls{grid-template-columns:auto minmax(0,1fr) auto}.series-row .measure-controls button{padding:.35rem .55rem}
@@ -917,7 +917,8 @@ function programme() {
   return `${myProgrammeSummary()}${programmeCompliance()}${publishedCoachPlanCard()}
   <section class="card ui-card"><div class="row between"><h2>Informe de mi programa</h2>${action('Ver informes y descargar PDF','my-programme-report','','primary')}</div><p class="muted">Consulta tus comidas registradas, peso, medidas y gráficos por semanas o meses.</p></section>
   ${assessedPlanCard()}
-  <section class="card ui-card"><h2>Ajustes y ayuda</h2><div class="compact-actions">${action('Ficha de seguimiento','page','Ficha')}${action('Ayuda','page','Ayuda')}${account?.role==='admin'?action('Clientes','page','Clientes'):''}</div>${account?.role==='admin'?action('Nombre del saludo','edit-account-display-name','','trend-report-link'):''}${action('Descargar o restaurar una copia','local-backup','','trend-report-link')}${action('Sincronizar con la nube','open-cloud','','trend-report-link')}</section>
+  <section class="card ui-card"><h2>Ajustes y ayuda</h2><div class="compact-actions">${action('Ficha de seguimiento','page','Ficha')}${action('Ayuda','page','Ayuda')}${account?.role==='admin'?action('Clientes','page','Clientes'):''}</div>
+  ${account?.role==='admin'?`<div class="row">${action('Nombre del saludo','edit-account-display-name','','trend-report-link')}${action('Descargar o restaurar una copia','local-backup','','trend-report-link')}${action('Sincronizar con la nube','open-cloud','','trend-report-link')}</div>`:''}</section>
   ${isTrialAccount()?trialProgrammeResources(state.trialAnswers||{}):''}`;
 }
 const routineWeekdays=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
@@ -2702,7 +2703,7 @@ function loginScreen() {
       <label>Usuario<input name="username" autocomplete="username" maxlength="64" required></label>
       ${passwordField(setup?'new-password':'current-password')}
       <button class="primary">${setup?'Crear acceso y entrar':'Entrar'}</button>
-    </form>${action('Recuperar mi ficha desde la nube','open-cloud')}<p class="muted login-detail">Acceso de prueba en este navegador.</p></section></div>`;
+    </form>${setup?'':'<a href="?recuperar=administrador">Olvidé mi contraseña</a>'}</section></div>`;
 }
 async function passwordHash(password,salt) {
   const encoder=new TextEncoder();
@@ -3930,7 +3931,11 @@ document.addEventListener('submit',event=>{
   event.preventDefault();
   const form=event.target;
   const data=new FormData(form);
-  if(form.id==='cloud-access'){void handleCloudAccess(form,data,event.submitter?.value);return;}
+  if(form.id==='admin-cloud-recovery'){void recoverLocalAdmin(form,data);return;}
+  if(form.id==='cloud-access'){
+    if(account?.role==='admin'||(!account&&params.get('recuperar')==='nube'))void handleCloudAccess(form,data,event.submitter?.value);
+    return;
+  }
   if(form.id==='login-form'||form.id==='client-access') {
     handleAccessForm(form,data);
     return;
@@ -4432,10 +4437,10 @@ document.addEventListener('click',async event=>{
     button.setAttribute('aria-pressed',String(visible));
     return;
   }
-  if(command==='open-cloud'){openDialog(cloudScreen());return;}
+  if(command==='open-cloud'&&account?.role==='admin'){openDialog(cloudScreen());return;}
   if(command==='cloud-open-personal'&&account?.role==='admin'&&!client){openDialog(cloudScreen(false,true));return;}
-  if(command==='cloud-sync-now'){startCloudSync(0,true);return;}
-  if(command==='cloud-reconnect'){openDialog(cloudScreen(true));return;}
+  if(command==='cloud-sync-now'&&account?.role==='admin'){startCloudSync(0,true);return;}
+  if(command==='cloud-reconnect'&&account?.role==='admin'){openDialog(cloudScreen(true));return;}
   if(command==='close'&&!account){dialog.close();return;}
   if(!account || (trialTestOnly()&&!intakeRequired()&&!state.intakeDraft?.editing&&!['logout','logout-confirm','close','trial-back','trial-restart','trial-open-program','trial-enter','trial-open-intake','my-programme-report','my-programme-download'].includes(command))) return;
   if((intakeRequired()||(account.role==='client'&&state.intakeDraft?.editing))&&!['logout','logout-confirm','close','intake-notice','intake-back','intake-edit-step','intake-first-weight','intake-number-step','intake-cancel-edit'].includes(command)) return;
@@ -5172,7 +5177,7 @@ if(closedScreen) {
     app.hidden=false;
     render();
     startCloudSync(0);
-    if(location.hash==='#cloud-link'&&cloudCanUse())openDialog(cloudScreen());
+    if(location.hash==='#cloud-link'&&account?.role==='admin'&&cloudCanUse())openDialog(cloudScreen());
     if(['#coach-plan','#plan-publicado'].includes(location.hash)) {
       document.getElementById(location.hash.slice(1))?.scrollIntoView();
     }
@@ -5189,6 +5194,8 @@ if(closedScreen) {
   } catch {
     if(!account || !params.has('cliente')) showIntro();
   }
+  if(params.get('recuperar')==='administrador')openDialog(adminCloudRecoveryScreen());
+  if(!account&&params.get('recuperar')==='nube')openDialog(cloudScreen());
 }
 </script>
 </body>
