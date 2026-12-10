@@ -111,6 +111,8 @@ function localHistoryRows(record,keys,start='2026-11-23') {
    const kcal=intake(day).total;
    if(kcal!=='—')fields.push(kcal+' kcal');
    if(Object.values(day.measures||{}).some(value=>value!=null))fields.push('Medidas');
+   const exercises=Object.values(day.trainingSets||{}).filter(sets=>Array.isArray(sets)&&sets.length).length;
+   if(exercises)fields.push(exercises+' ejercicio(s) con series');
    if(fields.length)result.set(date,fields);
  }
  const photos=new Map();
@@ -152,7 +154,7 @@ async function findLocalHistory() {
 }
 const backupMediaKey=/^(?:\d{4}-\d{2}-\d{2}:(?:[0-3]|weight|meal:[^:]+(?::[a-f0-9-]+)?)|exercise-video:[a-f0-9-]+)$/i;
 const backupMediaTypes=/^(?:image\/(?:jpeg|png|webp|gif|avif|heic|heif)|video\/(?:webm|mp4|quicktime|ogg)(?:;.*)?)$/i;
-const backupDayFields=['weight','weightAt','water','entries','mealPhotos','mealPhotoIds','measures','bodyPhotos','training','trainingSets','trainingAt','trainingVideos','activities','journal','observation','reminderAnswers'];
+const backupDayFields=['weight','weightAt','water','entries','mealPhotos','mealPhotoIds','measures','bodyPhotos','training','trainingSets','trainingSetExercises','trainingAt','trainingVideos','activities','journal','observation','reminderAnswers'];
 function backupRecord(record) {
  const days=Object.fromEntries(Object.entries(record.days||{}).filter(([date,row])=>/^\d{4}-\d{2}-\d{2}$/.test(date)&&row&&typeof row==='object'&&!Array.isArray(row))
    .map(([date,row])=>[date,Object.fromEntries(backupDayFields.filter(key=>Object.hasOwn(row,key)).map(key=>[key,row[key]]))]));
@@ -708,12 +710,36 @@ function mealEvidenceTime(record,name) {
 function todayMealEvidence(record,name) {
  return record.mealPhotos?.[name]?action('Ver foto','daily-view',name):action('Tomar foto','daily-retake',name,'primary');
 }
+function storedTrainingDates() {
+ return Object.keys(state.days||{}).filter(date=>validBodyMeasureDate(date)&&Object.values(day(date).trainingSets||{}).some(sets=>Array.isArray(sets)&&sets.length)).sort().reverse();
+}
+function recordedTrainingSets(date) {
+ const record=day(date);
+ return Object.entries(record.trainingSets||{}).filter(([,sets])=>Array.isArray(sets)&&sets.length)
+   .map(([index,sets])=>({name:recordedExercise(record,index)||'Ejercicio guardado',sets}));
+}
+function recentTrainingCard() {
+ const dates=storedTrainingDates();
+ if(!dates.length)return `<section class="card stack"><h2>Último entrenamiento guardado</h2><p>Esta ficha no contiene series guardadas. Puedes buscar si quedaron en otra ficha desde Hoy.</p>${action('Buscar historial en este dispositivo','find-local-history')}</section>`;
+ const latest=dates[0];
+ return `<section class="card stack"><h2>Último entrenamiento guardado</h2><p>${esc(programmeDateLabel(latest))}</p>
+ ${recordedTrainingSets(latest).map(({name,sets})=>`<section class="empty"><h3>${esc(name)}</h3>${seriesSummary(sets)}</section>`).join('')}
+ ${dates.length>1?action('Ver sesiones anteriores','view-training-history',latest):''}</section>`;
+}
+function showTrainingHistory(date) {
+ const dates=storedTrainingDates();
+ const selectedDate=dates.includes(date)?date:dates[0];
+ openDialog(`<section class="stack"><h2>Historial de series y cargas</h2>
+ ${selectedDate?`<label>Fecha<select id="training-history-date">${dates.map(key=>`<option value="${key}" ${key===selectedDate?'selected':''}>${esc(programmeDateLabel(key))}</option>`).join('')}</select></label>
+ ${recordedTrainingSets(selectedDate).map(({name,sets})=>`<section class="empty"><h3>${esc(name)}</h3>${seriesSummary(sets)}</section>`).join('')}`:'<p>Sin series guardadas en esta ficha.</p>'}
+ ${action('Cerrar','close')}</section>`);
+}
 function todayTrainingAndJournal(record) {
  const journal=record.journal;
  const done=Object.values(record.training||{}).filter(Boolean).length;
  const latestVideo=Object.values(record.trainingVideos||{}).flat().map(video=>video.at).sort().at(-1);
  const lastActivity=Object.values(record.trainingAt||{}).filter(Boolean).sort().at(-1);
- return `<section class="card ui-card"><div class="row between"><h2>Entrenamiento</h2>${action('Empezar','start-training','','primary')}</div>${done?`<p>${done} actividad(es) realizadas${lastActivity?' · '+esc(stampLabel(lastActivity)):''}</p>`:''}${latestVideo?`<p>Video guardado · ${esc(stampLabel(latestVideo))}</p>`:''}</section>
+ return `<section class="card ui-card"><div class="row between"><h2>Entrenamiento</h2>${action('Empezar','start-training','','primary')}</div>${done?`<p>${done} actividad(es) realizadas${lastActivity?' · '+esc(stampLabel(lastActivity)):''}</p>`:''}${latestVideo?`<p>Video guardado · ${esc(stampLabel(latestVideo))}</p>`:''}${storedTrainingDates().length?action('Ver último entrenamiento','view-training-history'):''}</section>
  <section class="card ui-card journal-card"><h2>Cuestionario diario</h2>${journal?`<p>Registrado · ${esc(stampLabel(journal.at))}</p>`:'<p>Registra cómo dormiste y cómo te sentiste hoy.</p>'}${action(journal?'Ver cuestionario':'Responder','journal','','primary')}</section>`;
 }
 function trainingStrip() {
