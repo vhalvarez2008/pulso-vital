@@ -221,9 +221,13 @@ async function restoreLocalBackup(file) {
    const record=backupRecord(backup.record);
    if(!status.isConnected||scope!==storageKey)return;
    const source=String(backup.name||'Ficha del respaldo');
+   const corrections=Array.isArray(backup.measurementCorrections)
+     ?[...new Set(backup.measurementCorrections)].filter(date=>typeof date==='string'&&validBodyMeasureDate(date)&&record.days[date]?.measures)
+     :[];
    if(!confirm('¿Añadir el historial de '+source+' a '+name+'? Se conservan los datos que ya existen en esta ficha.')){
      status.textContent='Restauración cancelada.';return;
    }
+   const applyCorrections=corrections.length&&confirm('¿Aplicar las medidas corregidas del archivo a estas fechas? '+corrections.map(programmeDateLabel).join(', ')+'. Los demás registros se conservan.');
    status.textContent='Restaurando el historial…';
    const existing=new Set(await photoTransaction('readonly',store=>store.getAllKeys()));
    let mediaCount=0,mediaErrors=0;
@@ -239,7 +243,15 @@ async function restoreLocalBackup(file) {
    }
    if(scope!==storageKey||!status.isConnected)return;
    const before={days:state.days,week:state.week,trainingReference:state.trainingReference};
-   state.days=mergeLocalRecord(undefined,state.days,record.days);
+   const mergedDays=mergeLocalRecord(undefined,state.days,record.days);
+   if(applyCorrections)for(const date of corrections){
+     const corrected=Object.fromEntries(measured.filter(name=>{
+       const value=record.days[date].measures[name];
+       return typeof value==='number'&&value>=1&&value<=500;
+     }).map(name=>[name,record.days[date].measures[name]]));
+     mergedDays[date]={...mergedDays[date],measures:{...mergedDays[date]?.measures,...corrected}};
+   }
+   state.days=mergedDays;
    state.week=mergeLocalRecord(undefined,state.week,record.week);
    state.trainingReference=mergeLocalRecord(undefined,state.trainingReference||{},record.trainingReference);
    if(!save()){
