@@ -1,0 +1,242 @@
+'use strict';
+
+const cloudOrigin='https://hxfwhtasiyeqsmigsqfh.supabase.co';
+const cloudPublicKey='sb_publishable_ltk9lFkfU-ldyDLbBnJW4w_kJx-rHMJ';
+const cloudHome='https://vhalvarez2008.github.io/pulso-vital/';
+const cloudFields=['days','week','profile','menuTemplates','savedFoods','reportGoals','routineEdits','coachRoutineEntries','trainingReference','reminder','dailyReminders','waterInterval','mealAlerts','mealReminder','mealReminders','intake','intakeDraft','intakePrefill','trialAnswers','assessedPlan','programmeGoalLoss'];
+let cloudTimer,cloudTask,cloudContext,cloudStamp='';
+let cloudMediaChanged=true;
+let applyingCloud=false;
+
+function cloudBindingKey(scope) {return 'pulso-cloud-v1:'+scope;}
+function cloudBinding(scope=storageKey) {
+  try {return JSON.parse(localStorage.getItem(cloudBindingKey(scope)));} catch {return null;}
+}
+function cloudSummary(){
+  const last=cloudBinding()?.syncedAt;
+  return cloudStamp||(last?'Última sincronización · '+stampLabel(last):'Cuenta de nube conectada.');
+}
+function cloudStatus(text) {
+  cloudStamp=text;
+  document.querySelectorAll('[data-cloud-status]').forEach(node=>node.textContent=text);
+}
+function cloudScreen(reconnect=false) {
+  const connected=!reconnect&&account?.role==='client'&&cloudBinding()?.session?.refresh_token;
+  return `<section class="stack"><h2>Sincronizar con la nube</h2>
+  <p data-cloud-status role="status">${esc(connected?cloudSummary():'Usa el mismo correo de nube para recuperar tu historial en otro teléfono.')}</p>
+  ${account?.role==='admin'?'<p>Entra con la cuenta local de la persona para vincular su propia ficha.</p>':
+    connected?`<div class="paired-actions">${action('Sincronizar ahora','cloud-sync-now','','primary')}${action('Volver a conectar','cloud-reconnect')}</div>`:
+    `<form id="cloud-access" class="stack"><p>Al conectar, la ficha, los registros y las fotos de Pulso Vital se guardarán en tu espacio privado de Supabase.</p><label>Correo para la nube<input name="email" type="email" autocomplete="email" required></label>
+    <label>Contraseña de la nube<input name="password" type="password" autocomplete="current-password" minlength="8" required></label>
+    <div class="paired-actions"><button class="primary" name="mode" value="login">${account?'Conectar esta ficha':'Recuperar mi ficha'}</button>
+    ${account?'<button name="mode" value="signup">Crear acceso de nube</button>':''}</div></form>`}
+  ${action('Cerrar','close')}</section>`;
+}
+async function cloudRequest(path,{method='GET',session,body,headers={},binary=false}={}) {
+  const response=await fetch(cloudOrigin+path,{method,cache:'no-store',signal:AbortSignal.timeout(45000),
+    headers:{apikey:cloudPublicKey,...(session?{Authorization:'Bearer '+session.access_token}:{}),
+      ...(body&&!(body instanceof Blob)?{'Content-Type':'application/json'}:{}),...headers},
+    body:body instanceof Blob?body:body?JSON.stringify(body):undefined});
+  if(!response.ok){
+    const detail=await response.json().catch(()=>({}));
+    const error=new Error(detail.msg||detail.message||detail.error_description||'No se pudo consultar la nube.');
+    error.status=response.status;throw error;
+  }
+  if(binary)return response.blob();
+  return response.status===204?null:response.json();
+}
+function saveCloudBinding(scope,value) {
+  localStorage.setItem(cloudBindingKey(scope),JSON.stringify(value));
+}
+async function validCloudSession(binding,scope) {
+  const session=binding.session;
+  if(session.expires_at>Date.now()/1000+60)return session;
+  const next=await cloudRequest('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:session.refresh_token}});
+  const refreshed=normalizeCloudSession(next);
+  saveCloudBinding(scope,{...binding,session:refreshed});
+  return refreshed;
+}
+function normalizeCloudSession(session) {
+  if(!session?.access_token||!session.refresh_token||!session.user?.id)throw Error('Confirma tu correo y vuelve a conectar.');
+  return {...session,expires_at:session.expires_at||Date.now()/1000+(session.expires_in||3600)};
+}
+async function cloudVault(session) {
+  const rows=await cloudRequest('/rest/v1/pulso_vault?select=revision,payload&limit=1',{session});
+  return rows[0]||null;
+}
+function cloudSnapshot(record) {
+  const snapshot=Object.fromEntries(cloudFields.filter(key=>Object.hasOwn(record,key)).map(key=>[key,record[key]]));
+  const published=record.coachPlan;
+  if(published?.published||published?.publishedPeriods)snapshot.coachPlan={published:published.published,publishedPeriods:published.publishedPeriods};
+  return snapshot;
+}
+function cloudMediaPath(user,hash,read=false) {return '/storage/v1/object/'+(read?'authenticated/':'')+'pulso-private/'+user+'/'+hash;}
+async function cloudMediaSnapshot(session,remoteMedia,cached,isDirty) {
+  const images={};
+  const keys=await photoTransaction('readonly',store=>store.getAllKeys());
+  const known=new Set(Object.values(remoteMedia).map(entry=>entry.hash));
+  for(const key of keys){
+    if(!backupMediaKey.test(key))continue;
+    if(!isDirty&&cached[key]){images[key]=cached[key];continue;}
+    const blob=await photoTransaction('readonly',store=>store.get(key));
+    if(!blob?.size)continue;
+    const digest=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
+    const hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+    images[key]={hash,type:blob.type||'application/octet-stream'};
+    if(known.has(hash))continue;
+    try {
+      await cloudRequest(cloudMediaPath(session.user.id,hash),{method:'POST',session,body:blob,headers:{'Content-Type':images[key].type}});
+    } catch(error) {
+      if(error.status!==409&&!/already exists|duplicate/i.test(error.message))throw error;
+    }
+    known.add(hash);
+  }
+  return images;
+}
+function startCloudSync(delay=1500,media=false) {
+  if(media)cloudMediaChanged=true;
+  if(applyingCloud||page==='Test'||demo||account?.role!=='client'||!cloudBinding()?.session?.refresh_token)return;
+  clearTimeout(cloudTimer);
+  cloudTimer=setTimeout(()=>void runCloudSync(),delay);
+}
+async function runCloudSync() {
+  if(cloudTask){startCloudSync(1500);return;}
+  if(demo||account?.role!=='client'||!client)return;
+  const scope=storageKey,person=client,binding=cloudBinding(scope);
+  if(!binding?.session||!navigator.onLine){
+    if(binding?.session)cloudStatus('Guardado en el teléfono · se sincronizará al volver internet.');
+    return;
+  }
+  cloudStatus('Sincronizando con la nube…');
+  cloudTask=(async()=>{
+    try{
+      const session=await validCloudSession(binding,scope);
+      const current=await cloudVault(session),remote=current?.payload;
+      if(scope!==storageKey||client?.id!==person.id)return;
+      if(remote?.profile?.id&&remote.profile.id!==person.id)throw Error('Este correo ya está vinculado a otra ficha de Pulso Vital.');
+      const previous=cloudContext?.scope===scope?cloudContext:await photoTransaction('readonly',store=>store.get('pulso:cloud-context'));
+      const context=previous?.scope===scope&&previous.uid===session.user.id?previous:null;
+      const captured=cloudSnapshot(readLocalRecord(scope));
+      const checkMedia=cloudMediaChanged||!context||!Object.keys(context.localMedia||{}).length;
+      cloudMediaChanged=false;
+      const localMedia=await cloudMediaSnapshot(session,remote?.media||{},context?.localMedia||{},checkMedia);
+      if(scope!==storageKey||client?.id!==person.id)return;
+      const history=mergeLocalRecord(context?.record,captured,remote?.record||{});
+      const media=mergeLocalRecord(context?.localMedia,localMedia,remote?.media||{});
+      const payload={format:1,profile:{id:person.id,name:person.name,enrollment:person.enrollment},record:history,media};
+      const dirty=!remote||JSON.stringify(payload)!==JSON.stringify(remote);
+      if(dirty){
+        const rows=current
+          ?await cloudRequest('/rest/v1/pulso_vault?revision=eq.'+current.revision,{method:'PATCH',session,body:{revision:current.revision+1,payload},headers:{Prefer:'return=representation'}})
+          :await cloudRequest('/rest/v1/pulso_vault',{method:'POST',session,body:{payload},headers:{Prefer:'return=representation'}});
+        if(!rows?.length){cloudMediaChanged=true;startCloudSync(700);return;}
+      }
+      if(scope!==storageKey||client?.id!==person.id)return;
+      applyingCloud=true;
+      try {
+        const latest=readLocalRecord(scope);
+        const merged=mergeLocalRecord(captured,cloudSnapshot(latest),history);
+        if(JSON.stringify(cloudSnapshot(latest))!==JSON.stringify(merged)){
+          const next={...latest,...merged};
+          localStorage.setItem(scope,JSON.stringify(next));
+        }
+        for(const [key,entry] of Object.entries(media)){
+          if(scope!==storageKey)break;
+          if((!backupMediaKey.test(key))||!/^[a-f0-9]{64}$/.test(entry.hash))continue;
+          if(localMedia[key]?.hash===entry.hash)continue;
+          const blob=await cloudRequest(cloudMediaPath(session.user.id,entry.hash,true),{session,binary:true});
+          if(scope!==storageKey)break;
+          await photoTransaction('readwrite',store=>store.put(blob,key));
+          localMedia[key]=entry;
+        }
+      } finally {applyingCloud=false;}
+      if(scope!==storageKey)return;
+      cloudContext={scope,uid:session.user.id,record:history,localMedia};
+      applyingCloud=true;
+      try {await photoTransaction('readwrite',store=>store.put(cloudContext,'pulso:cloud-context'));}
+      finally {applyingCloud=false;}
+      saveCloudBinding(scope,{session,syncedAt:stamp()});
+      refreshLocalView();
+      if(page==='Progreso'&&!dialog.open)render();
+      cloudStatus('Sincronizado con la nube · '+new Date().toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digit'}));
+    }catch(error){
+      cloudMediaChanged=true;
+      cloudStatus(error.status===401?'Vuelve a conectar la cuenta de nube.':'Guardado en el teléfono · '+error.message);
+    }
+  })();
+  try {await cloudTask;} finally {cloudTask=null;}
+}
+async function restoreCloudProfile(session,vault) {
+  const payload=vault?.payload,person=payload?.profile;
+  if(payload?.format!==1||!person||typeof person.id!=='string'||!person.id||!payload.record)
+    throw Error('Este correo todavía no tiene una ficha sincronizada. Conéctalo primero desde el teléfono original.');
+  const scope=clientKey(person.id),username='nube-'+session.user.id;
+  const before=readLocalRecord(scope);
+  const local=cloudSnapshot(before);
+  const next={...before,...mergeLocalRecord(undefined,local,payload.record)};
+  for(const [key,entry] of Object.entries(payload.media||{})){
+    if((!backupMediaKey.test(key))||!/^[a-f0-9]{64}$/.test(entry.hash))continue;
+    await readCloudMediaIntoProfile(person.id,key,entry,session).catch(()=>{});
+  }
+  localStorage.setItem(scope,JSON.stringify(next));
+  await writeCloudProfileObject(person.id,'pulso:cloud-context',{scope,uid:session.user.id,record:payload.record,localMedia:{}});
+  const existing=clients.find(item=>item.id===person.id);
+  if(!existing&&!persistClients([...clients,{...person,id:person.id,name:String(person.name||'Mi ficha'),archived:false}]))throw Error('No se pudo guardar la ficha.');
+  const nextAccounts=Object.assign(readAccounts(),{[username]:{username,role:'client',clientId:person.id,cloud:true}});
+  localStorage.setItem(accessKey,JSON.stringify(nextAccounts));
+  saveCloudBinding(scope,{session});
+  sessionStorage.setItem(sessionKey,username);
+  location.replace(clientLink(person.id,'Hoy'));
+}
+async function readCloudMediaIntoProfile(id,key,entry,session) {
+  const blob=await cloudRequest(cloudMediaPath(session.user.id,entry.hash,true),{session,binary:true});
+  await writeCloudProfileObject(id,key,blob);
+}
+function writeCloudProfileObject(id,key,value) {
+  return new Promise((resolve,reject)=>{
+    const request=indexedDB.open(photosKey(id),1);
+    request.onupgradeneeded=()=>request.result.createObjectStore('photos');
+    request.onerror=()=>reject(request.error);
+    request.onsuccess=()=>{
+      const db=request.result;
+      const tx=db.transaction('photos','readwrite'),store=tx.objectStore('photos');
+      const existing=store.getKey(key);
+      existing.onsuccess=()=>{if(existing.result===undefined)store.add(value,key);};
+      tx.oncomplete=()=>{db.close();resolve();};
+      tx.onabort=tx.onerror=()=>{db.close();reject(tx.error);};
+    };
+  });
+}
+async function handleCloudAccess(form,data,mode) {
+  const controls=[...form.querySelectorAll('button')];
+  const scope=storageKey,who=account;
+  const previous=cloudBinding(scope);
+  controls.forEach(button=>button.disabled=true);
+  cloudStatus('Conectando…');
+  try{
+    if(demo)throw Error('Usa tu ficha fuera del modo de demostración.');
+    const body={email:String(data.get('email')).trim(),password:String(data.get('password'))};
+    const signup=mode==='signup';
+    const path=signup?'/auth/v1/signup?redirect_to='+encodeURIComponent(cloudHome):'/auth/v1/token?grant_type=password';
+    const result=await cloudRequest(path,{body,method:'POST'});
+    if(signup&&!result.access_token){
+      cloudStatus('Abre el correo de Supabase, confirma tu cuenta y vuelve aquí para conectar.');
+      return;
+    }
+    const session=normalizeCloudSession(result);
+    const vault=await cloudVault(session);
+    if(scope!==storageKey||account!==who||!dialog.open)return;
+    if(!account){await restoreCloudProfile(session,vault);return;}
+    if(account.role!=='client'||!client)throw Error('Entra como cliente para conectar esta ficha.');
+    if(vault?.payload?.profile?.id&&vault.payload.profile.id!==client.id)throw Error('Ese correo ya está vinculado a otra ficha.');
+    const same=previous?.session?.user?.id===session.user.id;
+    saveCloudBinding(scope,{...(same?previous:{}),session});
+    form.reset();
+    openDialog(cloudScreen());
+    render();
+    startCloudSync(0,true);
+  }catch(error){cloudStatus(error.message);}
+  finally{controls.forEach(button=>button.disabled=false);}
+}
+window.addEventListener('online',()=>startCloudSync(0));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)startCloudSync(0);});

@@ -287,7 +287,8 @@ small{font-size:.9rem}
 </style>
 <script src="./jspdf.umd.min.js" defer></script>
 <script src="./programme-pdf.js" defer></script>
-<script src="./pulso-journal.js?v=113"></script>
+<script src="./pulso-journal.js?v=114"></script>
+<script src="./pulso-cloud.js?v=114"></script>
 <style>
 @media(max-width:760px){.mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.mobile-nav .nav-label{font-size:clamp(.58rem,2.9vw,.77rem)}}
 .meal-action-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35rem;margin-top:.65rem}.meal-action-strip button{min-width:0;min-height:44px;padding:.4rem .28rem;font-size:clamp(.71rem,2.8vw,.86rem);line-height:1.15;white-space:normal}.meal-record-time{display:block;margin-top:.35rem}.strength-bars{list-style:none;padding:0}.strength-bars li{margin:.6rem 0}.strength-bars meter{display:block;width:100%;height:1.3rem}.training-strip{display:flex;gap:.55rem;overflow-x:auto;padding:.25rem 0}.training-strip button{flex:0 0 auto}.training-strip button small{color:inherit}.journal-row{margin:.7rem 0}.compare-photos .fields{grid-template-columns:repeat(2,minmax(0,1fr))}.compare-photos img{width:100%;height:auto}.series-row .measure-controls{grid-template-columns:auto minmax(0,1fr) auto}.series-row .measure-controls button{padding:.35rem .55rem}
@@ -568,6 +569,8 @@ const routines = [
   ["Viernes · Cuerpo completo", "Abdomen en Polea", 3, 15, 90, "https://www.youtube.com/shorts/p-kdPTKDgNs", "Aproximación Ligera"]
 ];
 const blank = () => ({days:{}, week:{}, notes:[], profile:{}, reminder:''});
+const cloudAuthFragment=new URLSearchParams(location.hash.slice(1));
+if(cloudAuthFragment.has('access_token')&&cloudAuthFragment.has('refresh_token'))history.replaceState(null,'',location.pathname+location.search);
 const params = new URLSearchParams(location.search);
 const sundayMovesParam=params.get('control-domingo')||'';
 const seriesImportKey='pulso-series-import-draft';
@@ -696,6 +699,7 @@ function save() {
     storedState=structuredClone(merged);
     for(const key of Object.keys(state))if(!Object.hasOwn(merged,key))delete state[key];
     Object.assign(state,merged);
+    startCloudSync();
   } catch {notify('El navegador no pudo guardar los datos.'); return false;}
   return true;
 }
@@ -868,7 +872,7 @@ function accountDisplayName() {
 function accountBar() {
   const name=accountDisplayName();
   const context=account?.role==='admin'&&client?`<div class="account-context">Ficha de <strong>${esc(client.name)}</strong> · <a href="${esc(clientLink(null,'Clientes'))}">Volver a Clientes</a>${client.sample?' · Registros ficticios':' · '+action('Simular una semana','sample-week',client.id)}</div>`:'';
-  return `<div class="client-context account-bar"><div class="account-bar-line"><strong>${name?'Hola, '+esc(name):'Hola'}</strong>${action('Cerrar sesión','logout','','session-link')}</div>${context}</div>`;
+  return `<div class="client-context account-bar"><div class="account-bar-line"><strong>${name?'Hola, '+esc(name):'Hola'}</strong>${action('Cerrar sesión','logout','','session-link')}</div>${context}${account?.role==='client'&&cloudBinding()?.session?`<small data-cloud-status role="status">${esc(cloudSummary())}</small>`:''}</div>`;
 }
 function today() {
   const record = day();
@@ -913,7 +917,7 @@ function programme() {
   return `${myProgrammeSummary()}${programmeCompliance()}${publishedCoachPlanCard()}
   <section class="card ui-card"><div class="row between"><h2>Informe de mi programa</h2>${action('Ver informes y descargar PDF','my-programme-report','','primary')}</div><p class="muted">Consulta tus comidas registradas, peso, medidas y gráficos por semanas o meses.</p></section>
   ${assessedPlanCard()}
-  <section class="card ui-card"><h2>Ajustes y ayuda</h2><div class="compact-actions">${action('Ficha de seguimiento','page','Ficha')}${action('Ayuda','page','Ayuda')}${account?.role==='admin'?action('Clientes','page','Clientes'):''}</div>${account?.role==='admin'?action('Nombre del saludo','edit-account-display-name','','trend-report-link'):''}${action('Descargar o restaurar una copia','local-backup','','trend-report-link')}</section>
+  <section class="card ui-card"><h2>Ajustes y ayuda</h2><div class="compact-actions">${action('Ficha de seguimiento','page','Ficha')}${action('Ayuda','page','Ayuda')}${account?.role==='admin'?action('Clientes','page','Clientes'):''}</div>${account?.role==='admin'?action('Nombre del saludo','edit-account-display-name','','trend-report-link'):''}${action('Descargar o restaurar una copia','local-backup','','trend-report-link')}${account?.role==='client'?action('Sincronizar con la nube','open-cloud','','trend-report-link'):''}</section>
   ${isTrialAccount()?trialProgrammeResources(state.trialAnswers||{}):''}`;
 }
 const routineWeekdays=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
@@ -2698,7 +2702,7 @@ function loginScreen() {
       <label>Usuario<input name="username" autocomplete="username" maxlength="64" required></label>
       ${passwordField(setup?'new-password':'current-password')}
       <button class="primary">${setup?'Crear acceso y entrar':'Entrar'}</button>
-    </form><p class="muted login-detail">Acceso de prueba en este navegador.</p></section></div>`;
+    </form>${action('Recuperar mi ficha desde la nube','open-cloud')}<p class="muted login-detail">Acceso de prueba en este navegador.</p></section></div>`;
 }
 async function passwordHash(password,salt) {
   const encoder=new TextEncoder();
@@ -2748,7 +2752,7 @@ async function handleAccessForm(form,data) {
       if(!await saveAccess(username,password,'admin',null)) return feedback('Ya existe un acceso de administrador. Vuelve a intentarlo.');
     }
     const user=Object.hasOwn(accounts,username)?accounts[username]:null;
-    if(!user || await passwordHash(password,user.salt)!==user.hash) return feedback('Usuario o contraseña incorrectos.');
+    if(!user || user.cloud || await passwordHash(password,user.salt)!==user.hash) return feedback('Usuario o contraseña incorrectos.');
     if(user.role==='client'&&!clients.some(item=>item.id===user.clientId&&!item.archived)) return feedback('Este acceso está archivado o ya no está disponible.');
     sessionStorage.setItem(sessionKey,username);
     const destination=clientLink(user.clientId,seriesImportDraft?'Rutina':'Hoy');
@@ -3683,7 +3687,7 @@ async function photoTransaction(mode, handler) {
   return new Promise((resolve,reject)=>{
     const tx=db.transaction('photos',mode);
     const request=handler(tx.objectStore('photos'));
-    tx.oncomplete=()=>resolve(request.result);
+    tx.oncomplete=()=>{if(mode==='readwrite'&&!applyingCloud)startCloudSync(1200,true);resolve(request.result);};
     tx.onerror=()=>reject(tx.error);
     tx.onabort=()=>reject(tx.error);
   });
@@ -3926,6 +3930,7 @@ document.addEventListener('submit',event=>{
   event.preventDefault();
   const form=event.target;
   const data=new FormData(form);
+  if(form.id==='cloud-access'){void handleCloudAccess(form,data,event.submitter?.value);return;}
   if(form.id==='login-form'||form.id==='client-access') {
     handleAccessForm(form,data);
     return;
@@ -4427,6 +4432,10 @@ document.addEventListener('click',async event=>{
     button.setAttribute('aria-pressed',String(visible));
     return;
   }
+  if(command==='open-cloud'){openDialog(cloudScreen());return;}
+  if(command==='cloud-sync-now'){startCloudSync(0,true);return;}
+  if(command==='cloud-reconnect'){openDialog(cloudScreen(true));return;}
+  if(command==='close'&&!account){dialog.close();return;}
   if(!account || (trialTestOnly()&&!intakeRequired()&&!state.intakeDraft?.editing&&!['logout','logout-confirm','close','trial-back','trial-restart','trial-open-program','trial-enter','trial-open-intake','my-programme-report','my-programme-download'].includes(command))) return;
   if((intakeRequired()||(account.role==='client'&&state.intakeDraft?.editing))&&!['logout','logout-confirm','close','intake-notice','intake-back','intake-edit-step','intake-first-weight','intake-number-step','intake-cancel-edit'].includes(command)) return;
   switch(command) {
@@ -5161,6 +5170,7 @@ if(closedScreen) {
   if(account && (account.role==='admin'||(client?.id===account.clientId && page!=='Clientes'))) {
     app.hidden=false;
     render();
+    startCloudSync(0);
     if(['#coach-plan','#plan-publicado'].includes(location.hash)) {
       document.getElementById(location.hash.slice(1))?.scrollIntoView();
     }
