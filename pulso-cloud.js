@@ -3,7 +3,7 @@
 const cloudOrigin='https://hxfwhtasiyeqsmigsqfh.supabase.co';
 const cloudPublicKey='sb_publishable_ltk9lFkfU-ldyDLbBnJW4w_kJx-rHMJ';
 const cloudHome='https://vhalvarez2008.github.io/pulso-vital/';
-const cloudFields=['days','week','profile','menuTemplates','savedFoods','reportGoals','routineEdits','coachRoutineEntries','trainingReference','reminder','dailyReminders','waterInterval','mealAlerts','mealReminder','mealReminders','intake','intakeDraft','intakePrefill','trialAnswers','assessedPlan','programmeGoalLoss'];
+const cloudFields=['days','week','profile','menuTemplates','savedFoods','reportGoals','routineEdits','coachRoutineEntries','trainingReference','reminder','dailyReminders','waterInterval','mealAlerts','mealReminder','mealReminders','intake','intakeDraft','intakePrefill','trialAnswers','assessedPlan','programmeGoalLoss','programmeWeight','programmeEnrollment'];
 let cloudTimer,cloudTask,cloudContext,cloudStamp='';
 let cloudMediaChanged=true;
 let applyingCloud=false;

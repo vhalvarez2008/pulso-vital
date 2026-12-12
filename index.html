@@ -287,8 +287,8 @@ small{font-size:.9rem}
 </style>
 <script src="./jspdf.umd.min.js" defer></script>
 <script src="./programme-pdf.js" defer></script>
-<script src="./pulso-journal.js?v=122"></script>
-<script src="./pulso-cloud.js?v=122"></script>
+<script src="./pulso-journal.js?v=123"></script>
+<script src="./pulso-cloud.js?v=123"></script>
 <style>
 @media(max-width:760px){.mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.mobile-nav .nav-label{font-size:clamp(.58rem,2.9vw,.77rem)}}
 .meal-action-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35rem;margin-top:.65rem}.meal-action-strip button{min-width:0;min-height:44px;padding:.4rem .28rem;font-size:clamp(.71rem,2.8vw,.86rem);line-height:1.15;white-space:normal}.meal-record-time{display:block;margin-top:.35rem}.strength-bars{list-style:none;padding:0}.strength-bars li{margin:.6rem 0}.strength-bars meter{display:block;width:100%;height:1.3rem}.training-strip{display:flex;gap:.55rem;overflow-x:auto;padding:.25rem 0}.training-strip button{flex:0 0 auto}.training-strip button small{color:inherit}.journal-row{margin:.7rem 0}.compare-photos .fields{grid-template-columns:repeat(2,minmax(0,1fr))}.compare-photos img{width:100%;height:auto}.series-row .measure-controls{grid-template-columns:auto minmax(0,1fr) auto}.series-row .measure-controls button{padding:.35rem .55rem}
@@ -713,10 +713,12 @@ function readLocalRecord(key) {
   if(raw===null)return blank();
   const record=JSON.parse(raw);
   if(!record||typeof record!=='object'||Array.isArray(record))throw Error('Registro local inválido');
-  if(!record.intake?.submitted&&key!==personalKey&&key.startsWith(clientsKey+':')&&migratedPersonalClient(key.slice(clientsKey.length+1))) {
+  if(key!==personalKey&&key.startsWith(clientsKey+':')&&migratedPersonalClient(key.slice(clientsKey.length+1))) {
     try {
       const original=readLocalRecord(personalKey);
-      if(original.intake?.submitted)record.intake=original.intake;
+      if(!record.intake?.submitted&&original.intake?.submitted)record.intake=original.intake;
+      if(record.programmeWeight==null&&original.programmeWeight!=null)record.programmeWeight=original.programmeWeight;
+      if(record.programmeEnrollment==null&&original.programmeEnrollment!=null)record.programmeEnrollment=original.programmeEnrollment;
     } catch {
       // Keep the current client record if the original cannot be read.
     }
@@ -1807,7 +1809,7 @@ function coachFoodKey(text) {
   return seriesExerciseKey(text);
 }
 function coachDraftEnergy(answers,trial) {
-  const weight=programmeWeight(client?.enrollment).baseline;
+  const weight=programmeWeight(programmeEnrollment()).baseline;
   const kg=Number(weight??(Number(trial.weight)*(trial.unit==='lb'?.45359237:1)));
   const cm=parseTrialHeight(answers.height||state.profile.height||trial.height);
   const age=Number(adultBmi(answers.born||state.profile.born,kg,cm)?.years??trial.age);
@@ -2040,7 +2042,7 @@ function coachPlanField(label,key,value,placeholder='') {
   return `<label>${label}<textarea name="${key}" rows="2" maxlength="2200" placeholder="${esc(placeholder)}">${esc(value)}</textarea></label>`;
 }
 function coachBodyReferences() {
-  const baseline=programmeWeight(client?.enrollment).baseline;
+  const baseline=programmeWeight(programmeEnrollment()).baseline;
   const latestWaist=latestBodyMeasures().Cintura;
   const reportedWaist=Number(state.assessment?.waist);
   const bodyFat=decimalInput(state.assessment?.bodyFat);
@@ -2873,7 +2875,8 @@ async function handleAccessForm(form,data) {
     sessionStorage.setItem(sessionKey,username);
     const destination=clientLink(user.clientId,seriesImportDraft?'Rutina':user.role==='admin'?'Clientes':'Hoy');
     const control=sundayMoveProposal().length?'&control-domingo='+encodeURIComponent(sundayMovesParam):'';
-    location.replace(control?clientLink(user.clientId,'Progreso')+control:
+    const restore=user.role==='client'&&migratedPersonalClient(user.clientId)&&location.hash.startsWith('#restaurar-programa=')?location.hash:'';
+    location.replace(restore?clientLink(user.clientId,'Programa')+restore:control?clientLink(user.clientId,'Progreso')+control:
       destination+(user.role==='admin'&&requestedEnrollmentStart?'&inicio-plan='+requestedEnrollmentStart:''));
   } catch {feedback(form.id==='client-access'?'No se pudo guardar el acceso en este navegador.':'No se pudo completar el acceso en este navegador.');}
   finally {if(submit) submit.disabled=false;}
@@ -3223,6 +3226,7 @@ const enrollmentTypes={
   'plan-12':{label:'Programa de 1 año',months:12}
 };
 let enrollmentFilter='';
+const programmeEnrollment=(person=client,record=state)=>person?.enrollment||record.programmeEnrollment;
 const currentEnrollmentKey=key=>key==='trial-3'?'trial-5':key;
 function enrollmentEnd(enrollment) {
   const type=enrollmentTypes[currentEnrollmentKey(enrollment?.type)];
@@ -3280,8 +3284,31 @@ function programmeDateLabel(date) {
   return parseDate(date).toLocaleDateString('es-EC',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
 }
 const programmeWeightFormat=value=>new Intl.NumberFormat('es-EC',{maximumFractionDigits:2}).format(value);
+function restoreMigratedProgramme() {
+  if(account?.role!=='client'||client?.id!==account.clientId||!migratedPersonalClient(client.id))return;
+  const match=location.hash.match(/^#restaurar-programa=(plan-(?:1|3|6|9|12)),(\d{4}-\d{2}-\d{2}),(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/);
+  if(!match)return;
+  const [,type,start,goal,previousBaseline]=match;
+  if(!validBodyMeasureDate(start))return;
+  const enrollment={type,start};
+  const baseline=programmeWeight(enrollment).baseline??Number(previousBaseline);
+  const loss=Number(goal);
+  if(!(baseline>=1&&baseline<=700&&loss>0&&baseline-loss>=1))return;
+  const beforeEnrollment=state.programmeEnrollment,beforeWeight=state.programmeWeight;
+  state.programmeEnrollment=enrollment;
+  state.programmeWeight={...beforeWeight,baseline,loss,lossAmount:loss,lossUnit:'kg'};
+  if(!save()){
+    if(beforeEnrollment===undefined)delete state.programmeEnrollment;
+    else state.programmeEnrollment=beforeEnrollment;
+    if(beforeWeight===undefined)delete state.programmeWeight;
+    else state.programmeWeight=beforeWeight;
+    return;
+  }
+  page='Programa';
+  history.replaceState(null,'',clientLink(client.id,'Programa'));
+}
 function programmeWeightEditor() {
-  const enrollment=client?.enrollment;
+  const enrollment=programmeEnrollment();
   const weight=programmeWeight(enrollment);
   const configured=state.programmeWeight||{};
   openDialog(`<form id="programme-weight-edit" class="stack"><h2>Editar mi meta de peso</h2>
@@ -3301,7 +3328,7 @@ function updateProgrammeWeightPreview(form) {
   target.textContent=loss>0&&baseline-loss>=1?'Peso previsto al alcanzar la meta: '+programmeWeightFormat(baseline-loss)+' kg.':'';
 }
 function myProgrammeSummary() {
-  const enrollment=client?.enrollment;
+  const enrollment=programmeEnrollment();
   const time=programmeTimeline(enrollment);
   const weight=programmeWeight(enrollment);
   const change=weight.change==null?'Sin pesajes del plan':weight.change===0?'Sin cambio':weight.change<0?programmeWeightFormat(-weight.change)+' kg de aumento':programmeWeightFormat(weight.change)+' kg menos';
@@ -3311,7 +3338,7 @@ function myProgrammeSummary() {
       <div><dt>Inicio</dt><dd><time datetime="${esc(enrollment.start)}">${esc(programmeDateLabel(enrollment.start))}</time></dd></div>
       <div><dt>Último día del programa</dt><dd><time datetime="${esc(time.last)}">${esc(programmeDateLabel(time.last))}</time></dd></div>
     </dl><div class="programme-progress"><label>Avance por días · ${programmeWeightFormat(time.percent)} %<progress value="${time.elapsed}" max="${time.total}">${programmeWeightFormat(time.percent)} %</progress></label>
-    <p>${time.elapsed} de ${time.total} días transcurridos · <strong>${time.remaining} días restantes</strong></p></div>`:
+    <p>${time.elapsed} de ${time.total} días transcurridos · <strong>${time.remaining} días restantes · ${programmeWeightFormat(100-time.percent)} %</strong></p></div>`:
     '<p class="muted">Todavía no hay un plan asignado. El administrador puede elegir una modalidad y su fecha de inicio en Clientes.</p>'}
     <h3>${weight.goalLoss==null?'Mi meta de peso':'Mi meta · Bajar '+programmeWeightFormat(weight.goalLoss)+' kg'}</h3>
     ${weight.fromForm||weight.goalUnit==='lb'?`<p class="muted">${weight.fromForm?'Meta de la ficha de bienvenida':''}${weight.goalUnit==='lb'?(weight.fromForm?' · ':'')+programmeWeightFormat(weight.goalAmount)+' lb':''}</p>`:''}
@@ -3320,7 +3347,7 @@ function myProgrammeSummary() {
     <div class="programme-stat"><small>Peso al alcanzar la meta</small><strong>${weight.target==null?'Por definir':programmeWeightFormat(weight.target)+' kg'}</strong></div></div>
     <div class="programme-progress programme-weight-progress">
       ${weight.percent==null?'<p class="muted">Define cuánto quieres bajar y guarda un pesaje para ver tu avance.</p>':`<label>Avance hacia mi meta · ${programmeWeightFormat(weight.percent)} %<progress value="${weight.percent}" max="100">${programmeWeightFormat(weight.percent)} %</progress></label>
-      <p><strong>${change}</strong> desde el inicio · <strong>${weight.remaining===0?'Meta alcanzada':'Faltan '+programmeWeightFormat(weight.remaining)+' kg'}</strong></p>`}
+      <p><strong>${change}</strong> desde el inicio · <strong>${weight.remaining===0?'Meta alcanzada':'Faltan '+programmeWeightFormat(weight.remaining)+' kg · '+programmeWeightFormat(100-weight.percent)+' %'}</strong></p>`}
     </div>
     <div>${action('Editar mi meta de peso','programme-weight-edit')}</div>
   </section>`;
@@ -5326,7 +5353,8 @@ if(!closedScreen && account?.role==='client') {
     account=undefined;
   } else if(client?.id!==account.clientId || page==='Clientes') {
     const control=sundayMoveProposal().length?'&control-domingo='+encodeURIComponent(sundayMovesParam):'';
-    location.replace(clientLink(account.clientId,control?'Progreso':seriesImportDraft?'Rutina':'Hoy')+control);
+    const restore=migratedPersonalClient(account.clientId)&&location.hash.startsWith('#restaurar-programa=')?location.hash:'';
+    location.replace(restore?clientLink(account.clientId,'Programa')+restore:clientLink(account.clientId,control?'Progreso':seriesImportDraft?'Rutina':'Hoy')+control);
   }
 }
 if(closedScreen) {
@@ -5334,6 +5362,7 @@ if(closedScreen) {
 } else {
   if(account && (account.role==='admin'||(client?.id===account.clientId && page!=='Clientes'))) {
     app.hidden=false;
+    restoreMigratedProgramme();
     render();
     startCloudSync(0);
     if(location.hash==='#cloud-link'&&account?.role==='admin'&&cloudCanUse())openDialog(cloudScreen());
