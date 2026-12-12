@@ -287,8 +287,8 @@ small{font-size:.9rem}
 </style>
 <script src="./jspdf.umd.min.js" defer></script>
 <script src="./programme-pdf.js" defer></script>
-<script src="./pulso-journal.js?v=124"></script>
-<script src="./pulso-cloud.js?v=124"></script>
+<script src="./pulso-journal.js?v=125"></script>
+<script src="./pulso-cloud.js?v=125"></script>
 <style>
 @media(max-width:760px){.mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.mobile-nav .nav-label{font-size:clamp(.58rem,2.9vw,.77rem)}}
 .meal-action-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35rem;margin-top:.65rem}.meal-action-strip button{min-width:0;min-height:44px;padding:.4rem .28rem;font-size:clamp(.71rem,2.8vw,.86rem);line-height:1.15;white-space:normal}.meal-record-time{display:block;margin-top:.35rem}.strength-bars{list-style:none;padding:0}.strength-bars li{margin:.6rem 0}.strength-bars meter{display:block;width:100%;height:1.3rem}.training-strip{display:flex;gap:.55rem;overflow-x:auto;padding:.25rem 0}.training-strip button{flex:0 0 auto}.training-strip button small{color:inherit}.journal-row{margin:.7rem 0}.compare-photos .fields{grid-template-columns:repeat(2,minmax(0,1fr))}.compare-photos img{width:100%;height:auto}.series-row .measure-controls{grid-template-columns:auto minmax(0,1fr) auto}.series-row .measure-controls button{padding:.35rem .55rem}
@@ -527,6 +527,23 @@ body dialog [data-camera-status][data-error=true]{color:#ffb6a3}
 #app .weight-chart text{fill:var(--ink)}
 #app .weight-chart :is(line,path){vector-effect:non-scaling-stroke}
 #app .trend-summary,#app .compliance-card{background:var(--pv-wash)}
+#app .next-daily,#app .weekly-summary{display:grid;gap:.55rem;border-inline-start:4px solid var(--pv-lime)}
+.next-daily h2,.weekly-summary h2{margin:0;font-size:1.15rem}
+.next-daily p,.weekly-summary p{margin:0}
+.next-daily .row{align-items:center;flex-wrap:wrap}
+.next-daily .primary{justify-self:start}
+.today-finished .today-list{margin:.6rem 0 0}
+.daily-all-done{margin:0;padding:.75rem}
+.daily-undo{grid-column:2/-1}
+body #app .daily-undo button{border:0;background:transparent;text-decoration:underline;color:var(--pv-lime);padding:0;min-height:40px}
+.weekly-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(7rem,1fr));gap:.55rem;margin:.3rem 0}
+.weekly-metrics>div{background:var(--pv-wash);border:1px solid var(--line);border-radius:10px;padding:.55rem}
+.weekly-metrics dt{font-size:.8rem;color:var(--pv-muted)}.weekly-metrics dd{margin:.15rem 0 0;font-weight:700}
+.weekly-queue{display:grid;gap:.5rem;margin-top:.6rem}
+.weekly-queue article{display:flex;flex-wrap:wrap;gap:.45rem 1rem;align-items:center;justify-content:space-between;padding:.55rem 0;border-top:1px solid var(--line)}
+.weekly-queue article p{margin:.15rem 0}
+.weekly-queue a{color:var(--pv-lime)}
+.weekly-chat-context{border:1px solid var(--line);border-radius:10px;padding:.45rem .65rem}
 .today-heading{display:grid;gap:.28rem;padding:.45rem .15rem 1.15rem}
 .today-heading time{color:var(--pv-muted);font-weight:650;font-size:.86rem;text-transform:capitalize}
 .today-heading h1{margin:0;line-height:1.02;letter-spacing:-.055em;font-size:clamp(1.9rem,7vw,3.1rem);overflow-wrap:anywhere}
@@ -780,7 +797,7 @@ const day = (key = selected) => state.days[key] ?? {};
 const editDay = (key = selected) => state.days[key] ??= {};
 const menuChoice = (key = selected) => state.week[key] || '';
 const menuTemplate = choice => Object.fromEntries(Object.entries({...menus[choice],...state.menuTemplates?.[choice]}).filter(([,items])=>items?.length));
-const plan = (key = selected) => menuTemplate(menuChoice(key));
+const plan = (key = selected) => mealsForDate(key);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const number = value => value === '' || value == null ? null : Number(value);
 const format = value => new Intl.NumberFormat('es-EC',{maximumFractionDigits:1}).format(value);
@@ -991,10 +1008,14 @@ function today() {
   const totals = intake(record);
   const name=accountDisplayName();
   const scheduled=plan();
+  const tasks=[{done:record.weight!=null,html:todayWeight(record)},...Object.entries(meals).map(([name,time])=>({
+    done:!!(record.entries?.[name]||record.mealPhotos?.[name]),html:todayMealRow(record,name,time,scheduled[name])
+  })),...todayTrainingAndJournal(record)];
+  const finished=tasks.filter(task=>task.done);
   return `<section class="today-heading"><time datetime="${selected}">${esc(pretty(selected))}</time><h1>${name?'Hola, '+esc(name):'Hoy'}</h1></section>
-  <div class="grid daily-grid"><div><div class="today-list" aria-label="Registro del día">${todayWeight(record)}
-  ${Object.entries(meals).map(([name,time])=>todayMealRow(record,name,time,scheduled[name])).join('')}
-  ${todayTrainingAndJournal(record)}</div>
+  <div class="grid daily-grid"><div>${nextDailyAction(record,scheduled)}
+  <div class="today-list" aria-label="Registro del día">${tasks.filter(task=>!task.done).map(task=>task.html).join('')||'<p class="daily-all-done">Registro del día al día.</p>'}</div>
+  ${finished.length?`<details class="today-finished card" data-fold="today-finished"><summary>Actividades registradas · ${finished.length}</summary><div class="today-list">${finished.map(task=>task.html).join('')}</div></details>`:''}
   <details class="card today-settings"><summary>Menú, fecha y avisos</summary><div class="today-settings-grid">
   <label class="compact week-choice" data-choice="${menuChoice()}">Menú del día<select id="menu">${menuOptions(menuChoice())}</select></label>${dateField}${action('Probar aviso hablado','speak','','quiet-action')}</div></details>${recentDayLinks(record)}</div>
   <aside>${remindersForDay(record,selected)}<section class="card ui-card accent-blue"><h2>Agua</h2><strong class="stat">${format(record.water ?? 0)} ml</strong>
@@ -1021,7 +1042,7 @@ function weeklyMenuEditor() {
 `;
 }
 function programme() {
-  return `${myProgrammeSummary()}${publishedCoachPlanCard()}
+  return `${myProgrammeSummary()}${nextWeeklyReviewCard()}${publishedCoachPlanCard()}
   <section class="card ui-card"><div class="row between"><h2>Informe de mi programa</h2>${action('Ver informes y descargar PDF','my-programme-report','','primary')}</div><p class="muted">Consulta tus comidas registradas, peso, medidas y gráficos por semanas o meses.</p></section>
   ${assessedPlanCard()}${isTrialAccount()?trialProgrammeResources(state.trialAnswers||{}):''}`;
 }
@@ -1584,7 +1605,7 @@ function progress() {
   const graph=progressChartData();
   const {dates,compare:reference,compareStart}=graph;
   const goals=state.reportGoals||{};
-  return `${sectionBanner('tracking','Mi progreso','Consulta tus registros y compara tus controles semanales.','Balanza, cinta métrica y cuaderno')}${periodReport()}<section class="progress-trend"><h2>${esc(graph.title)}</h2>${action('Ver gráfico y descargar PDF','progress-chart-report','','trend-report-link')}
+  return `${sectionBanner('tracking','Mi progreso','Consulta tus registros y compara tus controles semanales.','Balanza, cinta métrica y cuaderno')}${weeklyReviewCard()}${periodReport()}<details class="card progress-trend" data-fold="progress-charts"><summary>Gráficos y comparaciones</summary><h2>${esc(graph.title)}</h2>${action('Ver gráfico y descargar PDF','progress-chart-report','','trend-report-link')}
   <div class="fields trend-filters"><label>Qué quieres ver<select id="progress-metric">${[weightTrend,...bodyMetrics].map(({label},index)=>`<option value="${index}" ${index===progressMetric?'selected':''}>${esc(label)}</option>`).join('')}</select></label><label>Período<select id="report-range">${Object.entries(ranges).map(([key,label])=>`<option value="${key}" ${key===reportRange?'selected':''}>${label}</option>`).join('')}</select></label>${dateField}
   ${reference.length?`<label>Otra semana<input id="report-comparison" type="date" value="${esc(reportComparison||compareStart)}"></label>`:''}</div>
   ${graph.weekly?'<p class="muted">Se muestra el último control guardado de cada semana. Elige 4 semanas o más para ver la evolución.</p>':''}
@@ -1595,7 +1616,7 @@ function progress() {
   </dl>
   ${graph.detail?`<p class="trend-summary">${esc(graph.detail)}</p>`:''}
   ${graph.metric===weightTrend?progressWeightRows(dates):''}
-  </section>
+  </details>
   ${localHistoryStatus()}${complianceSummary(dates)}${progressPhotos()}${strengthProgress(dates)}${dayReview(selected)}
   <section class="card"><details><summary>Configurar metas de referencia</summary><form id="report-goals" class="stack"><div class="fields">
     <label>Agua al día (ml)<input name="water" type="number" min="1" step="1" value="${esc(goals.water)}"></label>
@@ -1857,14 +1878,19 @@ function coachMenuDraft(answers,trial,count) {
   }
   return draft;
 }
+function coachMenuIngredient(line) {
+  const [name,rawGrams,rawKcal,...extra]=line.split('|').map(part=>part.trim());
+  const grams=decimalInput(rawGrams);
+  if(!name||extra.length||!(grams>0&&grams<=10000))return null;
+  const density=rawKcal?decimalInput(rawKcal):Object.hasOwn(coachFood,name)?coachFood[name].kcal:null;
+  return {name,grams,density:density!=null&&density>=0&&density<=900?density:null};
+}
 function coachMenuCalories(value) {
   let total=0,known=0,missing=0;
-  for(const line of String(value||'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean)) {
-    const [name,rawGrams,rawKcal]=line.split('|').map(part=>part.trim());
-    const grams=decimalInput(rawGrams),custom=decimalInput(rawKcal);
-    const density=rawKcal?custom:Object.hasOwn(coachFood,name)?coachFood[name].kcal:null;
-    if(!(grams>0&&grams<=10000&&density>=0&&density<=900&&density!=null)) {missing++;continue;}
-    total+=grams*density/100;
+  for(const line of String(value||'').split(/\r?\n/).filter(line=>line.trim())) {
+    const item=coachMenuIngredient(line);
+    if(item?.density==null) {missing++;continue;}
+    total+=calories(item);
     known++;
   }
   return {total,known,missing};
@@ -2946,8 +2972,9 @@ function openClientTracking(id, date) {
     <p>${esc(pretty(first))} a ${esc(pretty(days[6]))}</p>
     <div class="empty"><strong>${esc(enrollmentSummary(person))}</strong><p>Pendientes de hoy: ${pendingToday.length}</p>
       ${pendingToday.length?`<ul>${pendingToday.map(item=>`<li>${esc(item.time)} · ${esc(item.label)}</li>`).join('')}</ul>`:''}</div>
+    <p><a href="${esc(clientLink(id,'Progreso',first))}#revision-semanal">Ver reporte semanal y responder al cliente</a></p>
     <form class="empty stack" id="weekly-review" data-client="${esc(id)}" data-week="${first}">
-      <strong>Revisión de la semana</strong>
+      <strong>Notas privadas del coach</strong>
       ${Object.entries({obstacle:'Qué le costó',adjustment:'Qué ajuste acordaron',next:'Qué revisarán la próxima semana'}).map(([key,label])=>`<label>${label}<textarea name="${key}" rows="2" maxlength="1000">${esc(record.weeklyReviews?.[first]?.[key])}</textarea></label>`).join('')}
       <button class="primary">Guardar revisión</button>
     </form>
@@ -3409,7 +3436,7 @@ function locallyRecoverableClients() {
 function clientPanel() {
   const recoverable=locallyRecoverableClients();
   return `${sectionBanner('clients','Clientes','Busca fichas y consulta el avance de cada persona.','Asesora y cliente revisando un cuaderno juntos')}
-  <section class="card"><div class="row between"><h2>Directorio</h2>${action('Crear cliente','new-client','','primary')}</div>
+  ${coachWeeklyQueue()}<section class="card"><div class="row between"><h2>Directorio</h2>${action('Crear cliente','new-client','','primary')}</div>
   ${client?`<p><a href="${esc(clientLink(null,'Clientes'))}">Volver a mi registro personal</a></p>`:''}
   <p class="muted">Aquí aparecen las fichas de este navegador. Abre el nombre de un cliente para ver sus controles o crear su plan.</p><div class="fields"><label>Buscar por nombre<input id="client-search" type="search" value="${esc(clientFilter)}" placeholder="Nombre del cliente"></label>
   <label>Filtrar por modalidad<select id="enrollment-filter"><option value="">Todas</option><option value="none" ${enrollmentFilter==='none'?'selected':''}>Sin asignar</option>${Object.entries(enrollmentTypes).map(([key,type])=>`<option value="${key}" ${enrollmentFilter===key?'selected':''}>${type.label}</option>`).join('')}</select></label></div>
@@ -4038,6 +4065,7 @@ document.addEventListener('change',async event=>{
   if(el.matches('#voice-preview select')) {
     el.form.elements.message.value=reminderMessage(el.value);
   }
+  if(el.id==='coach-review-date'&&validBodyMeasureDate(el.value)){coachReviewDate=monday(el.value);render();return;}
   if(el.id==='selected' && el.value) {selected=el.value;render();}
   if(el.id==='report-range') {reportRange=el.value;render();}
   if(el.id==='report-comparison') {reportComparison=el.value;render();}
@@ -4127,9 +4155,15 @@ document.addEventListener('submit',event=>{
     case 'camera-meal': return saveMealCamera(form);
     case 'chat-text': {
       const message=String(data.get('message')||'').trim();
-      if(message&&saveChatMessage({text:message})) render();
+      const context=reviewChatContext;
+      if(message&&saveChatMessage({text:message,...(context?.id===client?.id&&context?.week?{reviewWeek:context.week}:{})})){
+        reviewChatContext=null;
+        render();
+      }
       return;
     }
+    case 'weekly-check-in':
+    case 'weekly-feedback': saveWeeklyCheckIn(form,data);return;
     case 'daily-journal': {
       if(!validBodyMeasureDate(form.dataset.date)) return notify('Elige una fecha hasta hoy.');
       const entry={};
@@ -4766,6 +4800,7 @@ document.addEventListener('click',async event=>{
       page=arg;
       if(previous!==arg&&['Ficha','Ayuda','Rutina','Clientes'].includes(arg)&&!['Ficha','Ayuda','Rutina','Clientes'].includes(previous)) returnSection[arg]=previous;
       if(previous!==arg&&['Hoy','Rutina','Progreso'].includes(arg)) selected=dateKey();
+      if(previous!==arg&&arg==='Plan') dietTab=menuChoice(dateKey())||'A';
       if(previous!==arg&&arg==='Rutina') trainingDayFilter=null;
       if(previous!==arg&&arg==='Progreso') progressPhotoDate='';
       try {render();}
@@ -5045,6 +5080,19 @@ document.addEventListener('click',async event=>{
       return;
     }
     case 'start-training': startTrainingDay(arg);return;
+    case 'weekly-review-week':
+      if(page==='Progreso'&&validBodyMeasureDate(arg)){selected=arg;render();}
+      return;
+    case 'weekly-review-open': openWeeklyCheckIn(arg);return;
+    case 'weekly-review-chat': openWeeklyChat(arg);return;
+    case 'weekly-review-chat-clear': reviewChatContext=null;render();return;
+    case 'today-undo': undoDailyRecord(arg);return;
+    case 'use-diet-today': {
+      if(!['A','B','C','D'].includes(arg))return;
+      state.week[dateKey()]=arg;
+      update('Opción '+arg+' programada para hoy.');
+      return;
+    }
     case 'today-options': showTodayOptions(arg);return;
     case 'daily-view': await showDailyEvidence(arg);return;
     case 'correct-november-photos': await correctNovemberPhotos(button);return;
@@ -5364,9 +5412,11 @@ if(closedScreen) {
   if(account && (account.role==='admin'||(client?.id===account.clientId && page!=='Clientes'))) {
     app.hidden=false;
     restoreMigratedProgramme();
+    if(page==='Plan')dietTab=menuChoice(dateKey())||'A';
     render();
     startCloudSync(0);
     if(location.hash==='#cloud-link'&&account?.role==='admin'&&cloudCanUse())openDialog(cloudScreen());
+    if(location.hash==='#revision-semanal'&&account.role==='admin'&&client)openWeeklyCheckIn(monday(selected));
     if(['#coach-plan','#plan-publicado'].includes(location.hash)) {
       document.getElementById(location.hash.slice(1))?.scrollIntoView();
     }

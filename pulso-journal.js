@@ -394,6 +394,108 @@ function quantityStep(key,label,value) {
  return `<div class="stack series-value"><label>${label}</label><div class="measure-controls">
  ${action('−','series-step',key+'|-1')}<input aria-label="${label}" name="${key}" type="number" min="${key==='reps'?1:0}" max="${key==='reps'?999:9999}" step="${key==='reps'?'1':'any'}" value="${esc(value)}">${action('+','series-step',key+'|1')}</div></div>`;
 }
+let coachReviewDate='',reviewChatContext=null;
+function weeklyStatus(checkIn,feedback) {
+ if(!checkIn?.at)return 'Por enviar';
+ return feedback?.at&&feedback.at>=checkIn.at?'Revisado':'Por revisar';
+}
+function weeklyMetrics(record,week) {
+ const dates=datesBetween(week,shift(week,6)).filter(date=>date<=dateKey());
+ const logs=dates.map(date=>record.days?.[date]||{});
+ const weighIns=logs.filter(entry=>entry.weight!=null&&Number(entry.weight)>0);
+ const mealDays=logs.filter(entry=>Object.values(entry.entries||{}).some(meal=>meal.status!=='Omitida'&&meal.items?.length)||Object.values(entry.mealPhotos||{}).some(Boolean));
+ const exerciseDays=logs.filter(entry=>entry.trainingDayStatus==='done'||Object.values(entry.training||{}).some(Boolean)||Object.values(entry.trainingSets||{}).some(sets=>sets?.length)||entry.activities?.length);
+ const controls=logs.filter(entry=>Object.values(entry.measures||{}).some(value=>value!=null&&Number(value)>0));
+ return [
+   ['Último peso',weighIns.length?format(weighIns.at(-1).weight)+' kg':'Sin pesaje'],
+   ['Días con comidas',mealDays.length+' de '+dates.length],
+   ['Días con ejercicio',exerciseDays.length+' de '+dates.length],
+   ['Medidas',controls.length?controls.length+' control(es)':'Sin control'],
+   ['Cuestionario',logs.filter(entry=>entry.journal).length+' de '+dates.length+' días']
+ ];
+}
+function weeklyMetricsHtml(record,week) {
+ return `<dl class="weekly-metrics">${weeklyMetrics(record,week).map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>`;
+}
+function nextWeeklyReviewCard() {
+ if(!client||account.role!=='client')return '';
+ const today=dateKey(),weekday=routineWeekdays.indexOf(state.intake?.answers?.reportDay);
+ const proposed=shift(monday(today),weekday<0?6:weekday);
+ const nextScheduled=proposed<today?shift(proposed,7):proposed;
+ const upcoming=Object.values(state.weeklyFeedback||{}).map(item=>item?.nextDate).filter(date=>date&&date>=today).sort()[0];
+ const next=upcoming||nextScheduled;
+ return `<section class="card weekly-summary"><h2>Próxima revisión</h2><p>${esc(programmeDateLabel(next))}</p>${action('Ir a revisión semanal','page','Progreso','quiet-action')}</section>`;
+}
+function weeklyReviewCard() {
+ if(!client)return '';
+ const week=monday(selected),checkIn=state.weeklyCheckIns?.[week],feedback=state.weeklyFeedback?.[week];
+ return `<section class="card weekly-summary"><h2>Resumen semanal</h2>
+ <p>${esc(pretty(week))} al ${esc(pretty(shift(week,6)))} · ${weeklyStatus(checkIn,feedback)}</p>
+ <div class="row">${action('Semana anterior','weekly-review-week',shift(week,-7),'quiet-action')}
+ ${shift(week,7)<=dateKey()?action('Semana siguiente','weekly-review-week',shift(week,7),'quiet-action'):''}</div>
+ ${weeklyMetricsHtml(state,week)}
+ ${feedback?.adjustment?`<div class="empty"><strong>Ajuste del coach</strong><p class="assessment-text">${esc(feedback.adjustment)}</p></div>`:''}
+ <div class="paired-actions">${action(account.role==='admin'?'Revisar semana':checkIn?'Ver o editar mi revisión':'Enviar revisión semanal','weekly-review-open',week,'primary')}
+ ${action('Consultar por chat','weekly-review-chat',week,'quiet-action')}</div></section>`;
+}
+function coachWeeklyQueue() {
+ if(account?.role!=='admin')return '';
+ const week=coachReviewDate||monday(dateKey());
+ const order=['Por revisar','Por enviar','Revisado'];
+ const rows=clients.filter(person=>!person.archived&&!person.sample).map(person=>{
+   const record=clientRecord(person.id),checkIn=record.weeklyCheckIns?.[week],feedback=record.weeklyFeedback?.[week];
+   return {person,checkIn,status:weeklyStatus(checkIn,feedback)};
+ }).sort((a,b)=>order.indexOf(a.status)-order.indexOf(b.status)||a.person.name.localeCompare(b.person.name,'es'));
+ return `<details class="card" data-fold="coach-weekly-queue" open><summary>Revisiones semanales · ${rows.filter(row=>row.status==='Por revisar').length} por revisar</summary>
+ <label>Semana para revisar<input id="coach-review-date" type="date" value="${week}" max="${dateKey()}"></label>
+ <div class="weekly-queue">${rows.map(({person,checkIn,status})=>`<article><div><strong>${esc(person.name)}</strong><p>${status}</p>
+   ${checkIn?.obstacle?`<p class="muted">Dificultad: ${esc(checkIn.obstacle.slice(0,150))}</p>`:''}</div>
+   <a href="${esc(clientLink(person.id,'Progreso',week))}#revision-semanal">Abrir revisión</a></article>`).join('')||'<p>Sin fichas activas.</p>'}</div></details>`;
+}
+function openWeeklyCheckIn(week) {
+ if(!client||!validBodyMeasureDate(week)||week!==monday(week))return;
+ const checkIn=state.weeklyCheckIns?.[week],feedback=state.weeklyFeedback?.[week];
+ const admin=account.role==='admin';
+ const values=admin?feedback:checkIn;
+ const fields=admin?{recognition:'Qué avance reconoces',adjustment:'Qué ajuste acordaron'}:{win:'¿Qué salió bien?',obstacle:'¿Qué te costó o quieres conversar?'};
+ const formId=admin?'weekly-feedback':'weekly-check-in';
+ openDialog(`<section class="stack"><h2>Revisión semanal${admin?' · '+esc(client.name):''}</h2>
+ <p>Semana del ${esc(pretty(week))} · ${weeklyStatus(checkIn,feedback)}</p>${weeklyMetricsHtml(state,week)}
+ ${admin&&checkIn?`<div class="empty"><strong>Reporte del cliente</strong><p class="assessment-text">${esc(checkIn.win)}</p><p class="assessment-text">${esc(checkIn.obstacle)}</p></div>`:''}
+ ${!admin&&feedback?`<div class="empty"><strong>Respuesta del coach</strong><p class="assessment-text">${esc(feedback.recognition)}</p><p class="assessment-text">${esc(feedback.adjustment)}</p></div>`:''}
+ <form class="stack" id="${formId}" data-week="${week}" data-client="${esc(client.id)}">
+ ${Object.entries(fields).map(([key,label])=>`<label>${label}<textarea name="${key}" rows="2" maxlength="1000" ${key==='adjustment'||key==='win'?'required':''}>${esc(values?.[key])}</textarea></label>`).join('')}
+ ${admin?`<label>Próxima revisión<input type="date" name="nextDate" min="${week}" value="${esc(feedback?.nextDate||'')}"></label>`:''}
+ <div class="paired-actions">${action('Cerrar','close')}<button class="primary">${admin?'Publicar para el cliente':checkIn?'Actualizar revisión':'Enviar revisión'}</button></div>
+ </form>${action('Consultar por chat','weekly-review-chat',week,'quiet-action')}</section>`);
+}
+function saveWeeklyCheckIn(form,data) {
+ const {week,client:id}=form.dataset;
+ const coach=form.id==='weekly-feedback',userRole=coach?'admin':'client';
+ if(!client||client.id!==id||account?.role!==userRole||(!coach&&account.clientId!==id)||!validBodyMeasureDate(week)||monday(week)!==week)return;
+ const key=coach?'weeklyFeedback':'weeklyCheckIns';
+ const entry=Object.fromEntries((coach?['recognition','adjustment']:['win','obstacle']).map(field=>[field,String(data.get(field)||'').trim().slice(0,1000)]));
+ if(!(coach?entry.adjustment:entry.win))return notify('Completa el campo obligatorio.');
+ if(coach){
+   entry.nextDate=String(data.get('nextDate')||'');
+   if(entry.nextDate&&(!/^\d{4}-\d{2}-\d{2}$/.test(entry.nextDate)||dateKey(parseDate(entry.nextDate))!==entry.nextDate||entry.nextDate<week))return notify('Revisa la fecha de la próxima revisión.');
+ }
+ const before=state[key],previous=before?.[week];
+ if(previous&&Object.keys(entry).every(field=>previous[field]===entry[field])){dialog.close();return;}
+ state[key]={...before,[week]:{...entry,at:stamp()}};
+ if(!save()){if(before===undefined)delete state[key];else state[key]=before;return;}
+ dialog.close();
+ render();
+ notify(coach?'Respuesta publicada en la ficha.':'Revisión registrada en tu ficha.');
+}
+function openWeeklyChat(week) {
+ if(!client||!validBodyMeasureDate(week)||week!==monday(week))return;
+ reviewChatContext={id:client.id,week};
+ if(dialog.open)dialog.close();
+ page='Chat';
+ render();
+ main.querySelector('#chat-text textarea')?.focus();
+}
 function coachChatKey(id=client?.id){return 'pulso-chat-v1:'+id;}
 function chatMessages(id=client?.id){try{return JSON.parse(localStorage.getItem(coachChatKey(id)))||[];}catch{return [];}}
 function chatPage() {
@@ -401,7 +503,8 @@ function chatPage() {
  return `<section class="card stack"><h2>Chat con ${account.role==='admin'?esc(client.name):'mi coach'}</h2>
  <p class="muted">Conversación de este navegador. La mensajería entre dispositivos requiere conexión a un servidor.</p>
  <div id="chat-messages" class="stack">${chatMessages().map(item=>`<article class="empty"><small>${item.role==='admin'?'Coach':'Cliente'} · ${esc(stampLabel(item.at))}</small>
- ${item.text?`<p class="assessment-text">${esc(item.text)}</p>`:`<div data-chat-audio="${esc(item.id)}"></div>`}</article>`).join('')||'<p>Sin mensajes todavía.</p>'}</div>
+ ${item.reviewWeek?`<p class="muted">Semana del ${esc(pretty(item.reviewWeek))}</p>`:''}${item.text?`<p class="assessment-text">${esc(item.text)}</p>`:`<div data-chat-audio="${esc(item.id)}"></div>`}</article>`).join('')||'<p>Sin mensajes todavía.</p>'}</div>
+ ${reviewChatContext?.id===client.id?`<div class="weekly-chat-context">Sobre la semana del ${esc(pretty(reviewChatContext.week))} ${action('Quitar referencia','weekly-review-chat-clear','','quiet-action')}</div>`:''}
  <form id="chat-text" class="chat-composer">
  <textarea name="message" aria-label="Mensaje" placeholder="Escribe un mensaje" rows="1" required maxlength="2400"></textarea>
  <button type="button" class="chat-icon" data-action="chat-record" aria-label="Grabar audio" title="Grabar audio"><span aria-hidden="true">🎙︎</span></button>
@@ -486,7 +589,7 @@ async function saveChatAudio(session) {
    await photoTransaction('readwrite',store=>store.add(session.blob,key));
    pending=true;
    if(voiceCapture!==session||account!==session.who||storageKey!==session.scope)return;
-   if(!saveChatMessage({id},session.id))throw Error('chat storage');
+   if(!saveChatMessage({id,...(reviewChatContext?.id===session.id?{reviewWeek:reviewChatContext.week}:{})},session.id))throw Error('chat storage');
    pending=false;
    cancelVoiceCapture();dialog.close();render();
  } catch {
@@ -752,6 +855,47 @@ function complianceSummary(dates,title='Cumplimiento',photoKeys=null) {
 }
 
 let dietTab='A';
+function dailyUndo(key) {
+ return `<div class="daily-undo">${action('Deshacer','today-undo',key)}</div>`;
+}
+function undoDailyRecord(key) {
+ const record=day(),editable=editDay();
+ if(key==='training'&&['rest','skipped'].includes(record.trainingDayStatus)){
+   delete editable.trainingDayStatus;
+   delete editable.trainingDayStatusAt;
+ } else if(Object.hasOwn(meals,key)&&record.entries?.[key]?.status==='Omitida') {
+   const previous=record.entries[key].beforeSkip;
+   if(previous)editable.entries[key]=previous;
+   else delete editable.entries[key];
+ } else return;
+ update('Marca deshecha.');
+}
+function nextDailyAction(record,scheduled) {
+ const dayIndex=(parseDate(selected).getDay()+6)%7;
+ const session=routineGroups().find(group=>group.day===dayIndex);
+ const pendingMeal=Object.keys(meals).find(name=>(scheduled[name]?.length||publishedMealText(selected,menuChoice(selected),name))&&!record.entries?.[name]&&!record.mealPhotos?.[name]);
+ let next;
+ if(record.weight==null)next=['Peso en ayunas',action('Tomar foto','camera-open','weight','primary')];
+ else if(pendingMeal)next=[pendingMeal,action('Tomar foto','daily-retake',pendingMeal,'primary')];
+ else if(session&&['Pendiente','Parcial'].includes(trainingDayStatus(selected,session.exercises)))next=['Entrenamiento',action('Empezar','start-training',selected+'|'+dayIndex,'primary')];
+ else if(!record.journal)next=['Cuestionario diario',action('Responder','journal','','primary')];
+ return next?`<section class="card next-daily"><h2>Lo siguiente</h2><div class="row between"><strong>${esc(next[0])}</strong>${next[1]}</div></section>`:'';
+}
+function publishedMealText(date,choice,name) {
+ const published=publishedCoachPlans().find(item=>item.start<=date&&date<=item.end);
+ const slot=Object.keys(meals).indexOf(name);
+ return String(published?.['menu'+choice+slot]||'').trim();
+}
+function mealsForDate(date) {
+ const choice=menuChoice(date);
+ if(!publishedCoachPlans().some(item=>item.start<=date&&date<=item.end))return menuTemplate(choice);
+ return Object.fromEntries(Object.keys(meals).flatMap(name=>{
+   const text=publishedMealText(date,choice,name);
+   if(!text)return [];
+   const items=text.split(/\r?\n/).filter(line=>line.trim()).map(coachMenuIngredient);
+   return items.length&&items.every(Boolean)?[[name,items]]:[];
+ }));
+}
 function dailyRow(title,subtitle,state,primary,options='',extra='') {
  return `<section class="daily-row" data-state="${state}">
    <span class="daily-mark" aria-hidden="true">${state==='done'?'✓':state==='skipped'?'–':'·'}</span>
@@ -774,10 +918,10 @@ function todayWeight(record) {
 function todayMealRow(record,name,time,scheduled) {
  const entry=record.entries?.[name],photo=record.mealPhotos?.[name];
  const skipped=entry?.status==='Omitida',registered=!!(entry&&!skipped)||!!photo;
- const status=skipped?(entry.skipReason==='rest'?'Hoy no toca':'No comí'):registered?'Registrado':scheduled?.length?'Programado · '+time:'Sin programar';
+ const status=skipped?(entry.skipReason==='rest'?'Hoy no toca':'No comí'):registered?'Registrado':(scheduled?.length||publishedMealText(selected,menuChoice(selected),name))?'Programado · '+time:'Sin programar';
  const subtitle=[status,dailyTime(photo||entry?.at)].filter(Boolean).join(' · ');
  return dailyRow(name,subtitle,skipped?'skipped':registered?'done':'pending',
-   registered?action('Ver','daily-view',name,'daily-cta secondary'):action('Foto','daily-retake',name,'daily-cta'),dailyMore(name,name));
+   registered?action('Ver','daily-view',name,'daily-cta secondary'):action('Foto','daily-retake',name,'daily-cta'),dailyMore(name,name),skipped?dailyUndo(name):'');
 }
 function showTodayOptions(key) {
  const record=day();
@@ -798,6 +942,7 @@ function showTodayOptions(key) {
    if(entry?.status==='Omitida')actions+=action('Deshacer omisión','undo-meal-skip',key,'quiet-action');
    else actions+=action('No comí',entry?'meal-omit-review':'skip',key,'quiet-action')+action('Hoy no toca','meal-rest',key,'quiet-action');
    const items=entry?entry.items:plan()[key];
+   if(!items?.length&&!entry){const text=publishedMealText(selected,menuChoice(),key);if(text)description=`<p class="assessment-text">${esc(coachPortionText(text))}</p>`;}
    if(items?.length)description=`<p>${esc(describe(items))}${entry?.estimatedPortions?' · Porciones estimadas':''}</p>`;
  } else return;
  openDialog(`<section class="stack daily-options"><h2>${esc(name)}</h2>${description}<div class="daily-options-list">${actions}</div>
@@ -845,10 +990,11 @@ function todayTrainingAndJournal(record) {
  const lastActivity=Object.values(record.trainingAt||{}).filter(Boolean).sort().at(-1);
  const subtitle=[status,dailyTime(record.trainingDayStatusAt||lastActivity)].filter(Boolean).join(' · ');
  const trainingState=status==='Realizado'?'done':status==='No hice ejercicio'||status==='Hoy no toca'?'skipped':'pending';
- return dailyRow('Entrenamiento',subtitle,trainingState,
-   action(assigned?'Empezar':'Rutina','start-training',assigned?selected+'|'+weekday:'',assigned?'daily-cta':'daily-cta secondary'),dailyMore('Entrenamiento','training'))+
-   dailyRow('Cuestionario diario',journal?['Registrado',dailyTime(journal.at)].filter(Boolean).join(' · '):'Pendiente',
-     journal?'done':'pending',action(journal?'Ver':'Responder','journal','',journal?'daily-cta secondary':'daily-cta'));
+ return [{done:trainingState!=='pending',html:dailyRow('Entrenamiento',subtitle,trainingState,
+   action(assigned?'Empezar':'Rutina','start-training',assigned?selected+'|'+weekday:'',assigned?'daily-cta':'daily-cta secondary'),dailyMore('Entrenamiento','training'),
+   ['rest','skipped'].includes(record.trainingDayStatus)?dailyUndo('training'):'')},
+   {done:!!journal,html:dailyRow('Cuestionario diario',journal?['Registrado',dailyTime(journal.at)].filter(Boolean).join(' · '):'Pendiente',
+     journal?'done':'pending',action(journal?'Ver':'Responder','journal','',journal?'daily-cta secondary':'daily-cta'))}];
 
 }
 function trainingDayStatus(date,exercises) {
@@ -877,14 +1023,19 @@ function trainingStrip() {
  }).join('')||'<p>Sin sesiones asignadas para esta semana.</p>'}</div></section>`;
 }
 function dietPlanPage() {
+ const today=dateKey(),selectedOption=menuChoice(today);
  const plans=publishedCoachPlans();
- const published=plans.find(item=>item.start<=selected&&selected<=item.end)||plans.at(-1);
+ const active=plans.find(item=>item.start<=today&&today<=item.end);
+ const published=active||plans.at(-1);
  const menu=published?Object.keys(meals).map((name,i)=>[name,coachPortionText(published['menu'+dietTab+i]||'')]):Object.entries(menuTemplate(dietTab)).map(([name,items])=>[name,describe(items)]);
  return `<section class="card stack"><h1>Plan</h1><h2>Alimentación</h2><div class="training-strip">${['A','B','C','D'].map(key=>action('Opción '+key,'diet-tab',key,dietTab===key?'primary':'')).join('')}</div>
- ${menu.filter(([,value])=>value).map(([name,value])=>`<div class="empty"><h3>${esc(name)}</h3><p class="assessment-text">${esc(value)}</p></div>`).join('')||'<p>Sin comidas para esta opción.</p>'}
+ <div class="row"><strong>${selectedOption?'Menú de hoy · Opción '+esc(selectedOption):'Sin menú elegido para hoy'}</strong>
+ ${dietTab!==selectedOption&&(!published||active)&&menu.some(([,value])=>value.trim())?action('Usar opción '+dietTab+' hoy','use-diet-today',dietTab,'primary'):''}</div>
+ ${menu.filter(([,value])=>value.trim()).map(([name,value])=>`<details class="plan-guide"><summary>${esc(name)}</summary><p class="assessment-text">${esc(value)}</p></details>`).join('')||'<p>Sin comidas para esta opción.</p>'}
+ ${published?.restrictions?`<details class="plan-guide"><summary>Alimentos a evitar o sustituir</summary><p class="assessment-text">${esc(published.restrictions)}</p></details>`:''}
  <details class="plan-guide"><summary>Cómo usar tu dieta</summary><p>Elige una opción y consulta las porciones. Si tu plan indica «cocido», pesa el alimento después de cocinarlo y por separado de los demás ingredientes. En Hoy puedes registrar lo que comiste y adjuntar una foto.</p>${published?.portions?`<p class="assessment-text">${esc(published.portions)}</p>`:''}</details>
  <details class="plan-guide"><summary>Bebidas</summary><p class="assessment-text">${esc(published?.drinks||'Sigue las indicaciones de hidratación de tu coach.')}</p></details>
- <details class="plan-guide"><summary>Notas</summary><p class="assessment-text">${esc([published?.restrictions,published?.notes].filter(Boolean).join('\n')||'Sin notas del coach.')}</p></details></section>
+ <details class="plan-guide"><summary>Notas</summary><p class="assessment-text">${esc(published?.notes||'Sin notas del coach.')}</p></details></section>
  <section class="card stack"><h2>Rutina asignada</h2>${routineGroups(false,state,true).map(({day,title,exercises})=>`<details><summary>${esc(title)}</summary><ul>${exercises.map(({routine})=>`<li>${esc(routine[1])}${routine[8]==='activity'?(routine[9]?' · '+routine[9]+' min':''):' · '+routine[2]+' × '+routine[3]+' · descanso '+restLabel(routine[4])}${techniqueDisclosure(routine[5],routine[1])}</li>`).join('')}</ul>
  ${action('Entrenar este día','start-training',shift(monday(selected),day)+'|'+day,'primary')}</details>`).join('')||'<p>Sin días asignados.</p>'}</section>${weeklyMenuEditor()}${account?.role==='admin'?routinePlanner():''}`;
 }
