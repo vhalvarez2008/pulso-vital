@@ -154,7 +154,7 @@ async function findLocalHistory() {
 }
 const backupMediaKey=/^(?:\d{4}-\d{2}-\d{2}:(?:[0-3]|weight|meal:[^:]+(?::[a-f0-9-]+)?)|exercise-video:[a-f0-9-]+)$/i;
 const backupMediaTypes=/^(?:image\/(?:jpeg|png|webp|gif|avif|heic|heif)|video\/(?:webm|mp4|quicktime|ogg)(?:;.*)?)$/i;
-const backupDayFields=['weight','weightAt','water','entries','mealPhotos','mealPhotoIds','measures','bodyPhotos','training','trainingDayStatus','trainingSets','trainingSetExercises','trainingAt','trainingVideos','activities','journal','observation','reminderAnswers'];
+const backupDayFields=['weight','weightAt','water','entries','mealPhotos','mealPhotoIds','measures','bodyPhotos','training','trainingDayStatus','trainingDayStatusAt','trainingSets','trainingSetExercises','trainingAt','trainingVideos','activities','journal','observation','reminderAnswers'];
 function backupRecord(record) {
  const days=Object.fromEntries(Object.entries(record.days||{}).filter(([date,row])=>/^\d{4}-\d{2}-\d{2}$/.test(date)&&row&&typeof row==='object'&&!Array.isArray(row))
    .map(([date,row])=>[date,Object.fromEntries(backupDayFields.filter(key=>Object.hasOwn(row,key)).map(key=>[key,row[key]]))]));
@@ -281,7 +281,7 @@ async function showDailyEvidence(kind) {
  <p>${kind==='weight'?`${record.weight==null?'Peso sin valor guardado':format(record.weight)+' kg · '+esc(stampLabel(record.weightAt))}`:
    `${esc(meal?.status||'Foto de comida')} · ${esc(stampLabel(record.mealPhotos?.[kind]||meal?.at))}`}</p>
  ${meal?.items?.length?`<p>${esc(describe(meal.items))}</p>`:''}<div data-daily-evidence></div>
- <div class="paired-actions">${action('Repetir foto','daily-retake',kind)}${kind==='weight'?action('Editar peso','weight-manual'):''}${action('Cerrar','close','',kind==='weight'?'center-action':'')}</div></section>`);
+ <div class="paired-actions">${action(kind==='weight'?'Tomar otra foto de la balanza':'Repetir foto','daily-retake',kind)}${kind==='weight'?action('Editar peso','weight-manual'):''}${action('Cerrar','close','',kind==='weight'?'center-action':'')}</div></section>`);
  const slot=dialog.querySelector('[data-daily-evidence]');
  try {
    const key=await dailyPhotoKey(date,kind,record);
@@ -358,7 +358,7 @@ async function saveMealCamera(form) {
    const previousFoods=state.savedFoods,at=stamp();
    const status=matchesPlannedMeal(items,session.mealPlanned)?'Comí lo planeado':'Comí otra cosa';
    record.entries={...previous.entries,[name]:{...previous.entries?.[name],status,items,at}};
-   record.mealPhotos={...previous.mealPhotos,[name]:at};
+   record.mealPhotos={...previous.mealPhotos,[name]:session.capturedAt||at};
    record.mealPhotoIds={...previous.mealPhotoIds,[name]:photoId};
    rememberFoods(items);
    if(!save()){
@@ -801,12 +801,18 @@ function todayTrainingAndJournal(record) {
  const journal=record.journal;
  const done=Object.values(record.training||{}).filter(Boolean).length;
  const latestVideo=Object.values(record.trainingVideos||{}).flat().map(video=>video.at).sort().at(-1);
+ const weekday=(parseDate(selected).getDay()+6)%7;
+ const assigned=routineGroups().find(group=>group.day===weekday);
+ const status=(record.trainingDayStatus||assigned)?trainingDayStatus(selected,assigned?.exercises||[]):'Hoy no toca';
  const lastActivity=Object.values(record.trainingAt||{}).filter(Boolean).sort().at(-1);
- return `<section class="card ui-card"><div class="row between"><h2>Entrenamiento</h2>${action('Empezar','start-training','','primary')}</div>${done?`<p>${done} actividad(es) realizadas${lastActivity?' · '+esc(stampLabel(lastActivity)):''}</p>`:''}${latestVideo?`<p>Video guardado · ${esc(stampLabel(latestVideo))}</p>`:''}${storedTrainingDates().length?action('Ver último entrenamiento','view-training-history'):''}${Object.keys(state.trainingReference||{}).length?action('Ver última actividad recuperada','view-recovered-training'):''}</section>
+ return `<section class="card ui-card"><div class="row between"><h2>Entrenamiento</h2>${action('Empezar','start-training',assigned?selected+'|'+weekday:'','primary')}</div>
+ <p>${status}${record.trainingDayStatusAt?' · '+esc(stampLabel(record.trainingDayStatusAt)):''}</p>
+ <div class="paired-actions">${record.trainingDayStatus?action('Quitar marca','training-day-status',selected+'|reset'):action('Hoy no toca','training-day-status',selected+'|rest')+action('No hice ejercicio','training-day-status',selected+'|skipped')}</div>${done?`<p>${done} actividad(es) realizadas${lastActivity?' · '+esc(stampLabel(lastActivity)):''}</p>`:''}${latestVideo?`<p>Video guardado · ${esc(stampLabel(latestVideo))}</p>`:''}${storedTrainingDates().length?action('Ver último entrenamiento','view-training-history'):''}${Object.keys(state.trainingReference||{}).length?action('Ver última actividad recuperada','view-recovered-training'):''}</section>
  <section class="card ui-card journal-card"><h2>Cuestionario diario</h2>${journal?`<p>Registrado · ${esc(stampLabel(journal.at))}</p>`:'<p>Registra cómo dormiste y cómo te sentiste hoy.</p>'}${action(journal?'Ver cuestionario':'Responder','journal','','primary')}</section>`;
 }
 function trainingDayStatus(date,exercises) {
  const record=day(date),status=record.trainingDayStatus;
+ if(status==='rest')return 'Hoy no toca';
  if(status==='skipped')return 'No hice ejercicio';
  if(status==='done')return 'Realizado';
  const completed=exercises.filter(({index})=>record.training?.[index]).length;
@@ -835,10 +841,10 @@ function dietPlanPage() {
  const menu=published?Object.keys(meals).map((name,i)=>[name,coachPortionText(published['menu'+dietTab+i]||'')]):Object.entries(menuTemplate(dietTab)).map(([name,items])=>[name,describe(items)]);
  return `<section class="card stack"><h1>Plan</h1><h2>Alimentación</h2><div class="training-strip">${['A','B','C','D'].map(key=>action('Opción '+key,'diet-tab',key,dietTab===key?'primary':'')).join('')}</div>
  ${menu.filter(([,value])=>value).map(([name,value])=>`<div class="empty"><h3>${esc(name)}</h3><p class="assessment-text">${esc(value)}</p></div>`).join('')||'<p>Sin comidas para esta opción.</p>'}
- <details class="plan-guide"><summary>Cómo usar tu dieta</summary><p>Consulta las porciones de cada comida. En Hoy puedes registrar lo que comiste y adjuntar una foto.</p>${published?.portions?`<p class="assessment-text">${esc(published.portions)}</p>`:''}</details>
+ <details class="plan-guide"><summary>Cómo usar tu dieta</summary><p>Elige una opción y consulta las porciones. Si tu plan indica «cocido», pesa el alimento después de cocinarlo y por separado de los demás ingredientes. En Hoy puedes registrar lo que comiste y adjuntar una foto.</p>${published?.portions?`<p class="assessment-text">${esc(published.portions)}</p>`:''}</details>
  <details class="plan-guide"><summary>Bebidas</summary><p class="assessment-text">${esc(published?.drinks||'Sigue las indicaciones de hidratación de tu coach.')}</p></details>
  <details class="plan-guide"><summary>Notas</summary><p class="assessment-text">${esc([published?.restrictions,published?.notes].filter(Boolean).join('\n')||'Sin notas del coach.')}</p></details></section>
- <section class="card stack"><h2>Rutina asignada</h2>${routineGroups(false,state,true).map(({day,title,exercises})=>`<details><summary>${esc(title)}</summary><ul>${exercises.map(({routine})=>`<li>${esc(routine[1])}${routine[8]==='activity'?(routine[9]?' · '+routine[9]+' min':''):' · '+routine[2]+' × '+routine[3]+' · descanso '+restLabel(routine[4])}</li>`).join('')}</ul>
+ <section class="card stack"><h2>Rutina asignada</h2>${routineGroups(false,state,true).map(({day,title,exercises})=>`<details><summary>${esc(title)}</summary><ul>${exercises.map(({routine})=>`<li>${esc(routine[1])}${routine[8]==='activity'?(routine[9]?' · '+routine[9]+' min':''):' · '+routine[2]+' × '+routine[3]+' · descanso '+restLabel(routine[4])}${techniqueDisclosure(routine[5],routine[1])}</li>`).join('')}</ul>
  ${action('Entrenar este día','start-training',shift(monday(selected),day)+'|'+day,'primary')}</details>`).join('')||'<p>Sin días asignados.</p>'}</section>${weeklyMenuEditor()}${account?.role==='admin'?routinePlanner():''}`;
 }
 async function loadCompliance(version) {
@@ -855,3 +861,46 @@ function programmeCompliance() {
  if(!timeline||!start||start>dateKey()) return '';
  return complianceSummary(Array.from({length:Math.min(timeline.total,timeline.elapsed+1)},(_,i)=>shift(start,i)),'Cumplimiento para la garantía');
 }
+
+function techniqueDisclosure(raw,name) {
+ let url;
+ try { url=new URL(raw); } catch { return ''; }
+ if(url.protocol!=='https:')return '';
+ const path=url.pathname.split('/');
+ const youtubeHosts=['youtube.com','www.youtube.com','m.youtube.com','www.youtube-nocookie.com'];
+ const id=url.hostname==='youtu.be'?path[1]:youtubeHosts.includes(url.hostname)
+   ?(['shorts','embed','live'].includes(path[1])?path[2]:url.searchParams.get('v')):null;
+ const embed=/^[a-zA-Z0-9_-]{11}$/.test(id||'')?'https://www.youtube-nocookie.com/embed/'+id+'?playsinline=1':'';
+ const media=!embed&&/\.(mp4|webm|ogg)$/i.test(url.pathname)?url.href:'';
+ return `<details class="technique"><summary><span class="technique-show">Ver técnica</span><span class="technique-hide">Ocultar técnica</span></summary>
+ <div class="technique-frame" data-embed="${esc(embed)}" data-media="${esc(media)}" data-title="${esc(name)}"></div>
+ <a href="${esc(url.href)}" target="_blank" rel="noopener noreferrer">Abrir video en su sitio</a></details>`;
+}
+document.addEventListener('toggle',event=>{
+ const details=event.target;
+ if(!details.matches?.('details'))return;
+ if(!details.open) {
+   details.querySelectorAll('.technique-frame').forEach(frame=>frame.replaceChildren());
+   return;
+ }
+ const disclosures=details.matches('.technique')?[details]:[...details.querySelectorAll('.technique[open]')];
+ for(const disclosure of disclosures) {
+   if(disclosure.closest('details:not([open])'))continue;
+   const frame=disclosure.querySelector('.technique-frame');
+   if(!frame||frame.firstChild)continue;
+   const {embed,media,title}=frame.dataset;
+   if(!embed&&!media)continue;
+   const player=document.createElement(embed?'iframe':'video');
+   player.title='Técnica de '+title;
+   if(embed) {
+     player.allowFullscreen=true;
+     player.allow='fullscreen; encrypted-media; picture-in-picture';
+     player.referrerPolicy='strict-origin-when-cross-origin';
+   } else {
+     player.controls=true;
+     player.playsInline=true;
+   }
+   player.src=embed||media;
+   frame.append(player);
+ }
+},true);

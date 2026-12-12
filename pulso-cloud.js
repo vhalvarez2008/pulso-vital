@@ -260,54 +260,91 @@ async function handleCloudAccess(form,data,mode) {
   }catch(error){cloudStatus(error.message);}
   finally{controls.forEach(button=>button.disabled=false);}
 }
-function adminCloudRecoveryScreen() {
+function adminCloudRecoveryScreen(local=false) {
+  const signedIn=local&&account?.role==='admin';
   return `<section class="stack"><h2>Recuperar acceso de administrador</h2>
-  <p>Hazlo en el teléfono y navegador donde sincronizaste tu registro personal. Usa tu correo y la contraseña de la nube para verificar que eres el titular.</p>
-  <form id="admin-cloud-recovery" class="stack">
-    <label>Correo de nube<input name="email" type="email" autocomplete="email" required></label>
-    <label>Contraseña de nube<input name="password" type="password" autocomplete="current-password" required></label>
+  <p>${signedIn?'Verifica la contraseña del administrador actual para cambiar los accesos.':'Hazlo en el teléfono y navegador donde sincronizaste tu registro personal. Usa tu correo y la contraseña de la nube para verificar que eres el titular.'}</p>
+  <form id="admin-cloud-recovery" class="stack" data-local="${signedIn?'yes':'no'}">
+    ${signedIn?'':'<label>Correo de nube<input name="email" type="email" autocomplete="email" required></label>'}
+    <label>${signedIn?'Contraseña actual del administrador':'Contraseña de nube'}<input name="password" type="password" autocomplete="current-password" required></label>
     <label>Nueva contraseña de administrador<input name="newPassword" type="password" autocomplete="new-password" minlength="8" required></label>
     <label>Repite la nueva contraseña<input name="repeatPassword" type="password" autocomplete="new-password" minlength="8" required></label>
-    <button class="primary">Guardar nueva contraseña</button>
+    <details class="stack" ${signedIn?'open':''}><summary>Separar el administrador de la cuenta cliente</summary>
+      <p>El acceso que actualmente es administrador pasará a cliente con su contraseña actual. Selecciona su ficha existente y elige el nuevo usuario de administrador.</p>
+      <label>Nuevo usuario administrador<input name="newAdmin" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <label>Ficha del cliente<select name="clientId"><option value="">Selecciona la ficha</option>
+        ${clients.filter(person=>!person.archived).map(person=>`<option value="${esc(person.id)}">${esc(person.name)}</option>`).join('')}
+      </select></label>
+    </details>
+    <button class="primary">Guardar acceso</button>
   </form><p data-admin-recovery-status role="status"></p><a href="${cloudHome}">Volver a Pulso Vital</a></section>`;
 }
 async function recoverLocalAdmin(form,data) {
   const status=dialog.querySelector('[data-admin-recovery-status]');
-  if(!status||params.get('recuperar')!=='administrador'||demo)return;
+  const local=form.dataset.local==='yes';
+  if(!status||demo||(local?account?.role!=='admin':params.get('recuperar')!=='administrador'))return;
+  const localUser=local?account.username:null;
   const nextPassword=String(data.get('newPassword')||'');
   if(nextPassword.length<8||nextPassword!==data.get('repeatPassword')){
     status.textContent='Escribe dos veces la misma contraseña de al menos 8 caracteres.';return;
   }
   const binding=cloudBinding(personalKey),uid=binding?.session?.user?.id;
-  if(!binding?.profileId||!uid){
+  if(!local&&(!binding?.profileId||!uid)){
     status.textContent='En este navegador no encontramos un registro personal vinculado a la nube. Vuelve al dispositivo donde lo sincronizaste.';
     return;
   }
   const submit=form.querySelector('button');
   if(submit.disabled)return;
-  submit.disabled=true;status.textContent='Verificando el acceso de nube…';
+  submit.disabled=true;status.textContent='Verificando el acceso…';
   try {
-    const session=normalizeCloudSession(await cloudRequest('/auth/v1/token?grant_type=password',{method:'POST',body:{
-      email:String(data.get('email')||'').trim(),password:String(data.get('password')||'')
-    }}));
-    if(session.user.id!==uid)throw Error('Ese correo de nube no corresponde al registro personal de este navegador.');
-    const vault=await cloudVault(session);
-    if(vault?.payload?.profile?.id!==binding.profileId||vault?.payload?.profile?.kind!=='personal')
-      throw Error('La nube no encontró el respaldo personal vinculado a este navegador.');
+    if(!local) {
+      const session=normalizeCloudSession(await cloudRequest('/auth/v1/token?grant_type=password',{method:'POST',body:{
+        email:String(data.get('email')||'').trim(),password:String(data.get('password')||'')
+      }}));
+      if(session.user.id!==uid)throw Error('Ese correo de nube no corresponde al registro personal de este navegador.');
+      const vault=await cloudVault(session);
+      if(vault?.payload?.profile?.id!==binding.profileId||vault?.payload?.profile?.kind!=='personal')
+        throw Error('La nube no encontró el respaldo personal vinculado a este navegador.');
+    }
     const latest=readAccounts();
     const administrators=Object.entries(latest).filter(([,access])=>access.role==='admin');
     if(administrators.length!==1)throw Error('No se encontró un acceso de administrador para recuperar en este navegador.');
-    const [user,record]=administrators[0],salt=crypto.randomUUID(),hash=await passwordHash(nextPassword,salt);
+    const [user,record]=administrators[0];
+    if(local&&(user!==localUser||await passwordHash(String(data.get('password')||''),record.salt)!==record.hash))
+      throw Error('La contraseña actual del administrador es incorrecta.');
+    const salt=crypto.randomUUID(),hash=await passwordHash(nextPassword,salt);
     const currentBinding=cloudBinding(personalKey),current=readAccounts();
-    if(!status.isConnected||currentBinding?.profileId!==binding.profileId||currentBinding?.session?.user?.id!==uid
+    if(!status.isConnected||(local?account?.username!==localUser:currentBinding?.profileId!==binding.profileId||currentBinding?.session?.user?.id!==uid)
        ||current[user]?.hash!==record.hash||current[user]?.role!=='admin')throw Error('La sesión cambió. Vuelve a intentarlo.');
-    current[user]={...current[user],salt,hash};
+    const newAdmin=String(data.get('newAdmin')||'').trim().toLowerCase();
+    const clientId=String(data.get('clientId')||'');
+    if(newAdmin||clientId) {
+      if(!/^[a-z0-9._@+-]{3,64}$/.test(newAdmin)||newAdmin===user)
+        throw Error('Escribe un usuario nuevo de 3 a 64 caracteres, sin espacios.');
+      if(Object.hasOwn(current,newAdmin))throw Error('El nuevo usuario ya está en uso.');
+      const roster=JSON.parse(localStorage.getItem(clientsKey)||'[]');
+      const person=roster.find(item=>item.id===clientId&&!item.archived);
+      if(!person)throw Error('Selecciona la ficha activa que corresponde al usuario '+user+'.');
+      if(Object.values(current).some(access=>access.role==='client'&&access.clientId===clientId))
+        throw Error('Esa ficha ya tiene otro acceso de cliente. Selecciona la ficha que corresponde a '+user+'.');
+      current[user]={username:user,role:'client',clientId,salt:record.salt,hash:record.hash};
+      current[newAdmin]={...record,username:newAdmin,role:'admin',clientId:null,salt,hash};
+    } else {
+      current[user]={...current[user],salt,hash};
+    }
     localStorage.setItem(accessKey,JSON.stringify(current));
     accounts=current;
-    if(account?.username===user)account=current[user];
+    if(newAdmin) {
+      sessionStorage.removeItem(sessionKey);
+      account=undefined;
+      app.hidden=true;
+      loginScreen();
+    } else if(account?.username===user) {
+      account=current[user];
+    }
     form.reset();
     form.hidden=true;
-    status.textContent='Contraseña actualizada. Tu usuario de administrador es '+user+'.';
+    status.textContent=newAdmin?'Administrador: '+newAdmin+'. Cliente: '+user+'. Vuelve a Pulso Vital para iniciar sesión.':'Contraseña actualizada. Tu usuario de administrador es '+user+'.';
   } catch(error) {
     if(status.isConnected)status.textContent=error.status===400||error.status===401?'Revisa el correo y la contraseña de nube.':error.message;
   } finally {submit.disabled=false;}
