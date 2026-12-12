@@ -287,8 +287,8 @@ small{font-size:.9rem}
 </style>
 <script src="./jspdf.umd.min.js" defer></script>
 <script src="./programme-pdf.js" defer></script>
-<script src="./pulso-journal.js?v=130"></script>
-<script src="./pulso-cloud.js?v=130"></script>
+<script src="./pulso-journal.js?v=131"></script>
+<script src="./pulso-cloud.js?v=131"></script>
 <style>
 @media(max-width:760px){.mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.mobile-nav .nav-label{font-size:clamp(.58rem,2.9vw,.77rem)}}
 .meal-action-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35rem;margin-top:.65rem}.meal-action-strip button{min-width:0;min-height:44px;padding:.4rem .28rem;font-size:clamp(.71rem,2.8vw,.86rem);line-height:1.15;white-space:normal}.meal-record-time{display:block;margin-top:.35rem}.strength-bars{list-style:none;padding:0}.strength-bars li{margin:.6rem 0}.strength-bars meter{display:block;width:100%;height:1.3rem}.training-strip{display:flex;gap:.55rem;overflow-x:auto;padding:.25rem 0}.training-strip button{flex:0 0 auto}.training-strip button small{color:inherit}.journal-row{margin:.7rem 0}.compare-photos .fields{grid-template-columns:repeat(2,minmax(0,1fr))}.compare-photos img{width:100%;height:auto}.series-row .measure-controls{grid-template-columns:auto minmax(0,1fr) auto}.series-row .measure-controls button{padding:.35rem .55rem}
@@ -518,7 +518,7 @@ body dialog .full-camera .camera-shutter{
 body dialog .camera-shutter:is([data-action=series-video-start],[data-action=series-video-stop]) span{background:#e99b87}
 body dialog .camera-toolbar .camera-link{border:0;background:transparent;color:var(--pv-lime);text-decoration:underline;text-underline-offset:.2em}
 body dialog [data-camera-status][data-error=true]{color:#ffb6a3}
-#app .weight-chart text{fill:var(--ink)}
+#app .weight-chart text{fill:#15372b}
 #app .weight-chart :is(line,path){vector-effect:non-scaling-stroke}
 #app .trend-summary,#app .compliance-card{background:var(--pv-wash)}
 #app .next-daily,#app .weekly-summary{display:grid;gap:.55rem;border-inline-start:4px solid var(--pv-lime)}
@@ -584,7 +584,19 @@ body #app .photo-pose-tabs button[aria-pressed=true]{color:var(--daily-amber);fo
 .goal-results{margin:.25rem 0;padding:.38rem .55rem;border-radius:8px;background:#c4efd8;color:#102820;font-size:clamp(.76rem,3.5vw,1rem);white-space:nowrap;font-weight:650}
 #app .goal-results strong{color:#102820;font-weight:850}
 .weekly-body-chart{border-top:1px solid var(--line);padding-top:.7rem}
-.weekly-body-chart .weight-chart{width:100%;height:auto}
+.weekly-body-chart .weight-chart{width:100%;height:auto;background:#f6faf5;border-radius:10px}
+#app .weekly-body-chart .weight-chart circle{fill:#105a43;stroke:#f6faf5;stroke-width:1}
+#app .weekly-body-chart .weight-chart text{font-weight:700}
+.weekly-measure-result{display:grid;gap:.2rem;background:#c4efd8;color:#102820;border-radius:10px;padding:.65rem .75rem;margin:.65rem 0}
+#app .weekly-measure-result strong{color:#102820;font-size:1.16rem}
+.weekly-measure-values{width:100%;border-collapse:collapse;font-size:.88rem;margin:.55rem 0;font-variant-numeric:tabular-nums}
+.weekly-measure-values th,.weekly-measure-values td{border-bottom:1px solid var(--line);padding:.48rem .28rem;text-align:left}
+.weekly-measure-values th{color:var(--ink);font-weight:750}
+.weekly-measure-values :is(th,td):not(:first-child){text-align:right}
+.weekly-measure-values td:nth-child(2){color:#e9fff3;font-weight:750;white-space:nowrap}
+.weekly-measure-values td:last-child{white-space:nowrap}
+.weekly-measure-values .measure-down{color:#b9f4cf}
+.weekly-measure-values .measure-up{color:#ffd6a2}
 
 body dialog .meal-dialog-actions button{min-width:0;overflow-wrap:anywhere}
 @media(max-width:360px){.daily-row{grid-template-columns:21px minmax(0,1fr) auto 32px;gap:.35rem;padding-inline:.5rem}.daily-mark{width:21px;height:21px}body #app .daily-cta{padding-inline:.45rem}}
@@ -1459,7 +1471,7 @@ function trendLineChart(dates,series,metric,{scale,labels,showValues=false}={}) 
     <text x="2" y="34" fill="#17372b" font-size="12">${format(high)} ${metric.unit}</text><text x="2" y="124" fill="#17372b" font-size="12">${format(low)} ${metric.unit}</text>
     ${series.map(({points,color,dashed})=>`<polyline points="${points.map(point=>x(point.index)+','+y(point.value)).join(' ')}" fill="none" stroke="${color}" stroke-width="2.8" ${dashed?'stroke-dasharray="5 4"':''}/>
       ${points.map(({key,index,value},pointIndex)=>`<circle cx="${x(index)}" cy="${y(value)}" r="${dates.length>28?2.4:3.7}" fill="${color}"><title>${esc(pretty(key))} · ${format(value)} ${metric.unit}</title></circle>
-      ${showValues&&(dates.length<=7||pointIndex===0||index-points[pointIndex-1].index>=4)?`<text x="${x(index)}" y="${y(value)-8}" text-anchor="middle" fill="#17372b" font-size="12">${format(value)}</text>`:''}`).join('')}`).join('')}
+      ${showValues&&(showValues==='all'||dates.length<=7||pointIndex===0||index-points[pointIndex-1].index>=4)?`<text x="${x(index)}" y="${y(value)-8}" text-anchor="middle" fill="#17372b" font-size="12">${format(value)}</text>`:''}`).join('')}`).join('')}
     ${ticks.map(({index,label})=>`<text x="${x(index)}" y="146" text-anchor="middle" fill="#17372b" font-size="11">${esc(label)}</text>`).join('')}
   </svg>`;
 }
@@ -1477,26 +1489,38 @@ function progressFirstDate() {
   if(validBodyMeasureDate(start))return start;
   return Object.keys(state.days||{}).filter(date=>validBodyMeasureDate(date)&&(hasClientActivity(day(date))||day(date).journal||Object.keys(day(date).mealPhotos||{}).length)).sort()[0]||dateKey();
 }
-let weeklyBodyMetric=0,weeklyBodyPeriod=8;
+let weeklyBodyMetric=0,weeklyBodyPeriod=4;
 function weeklyBodyChart() {
   const metric=bodyMetrics[weeklyBodyMetric]||bodyMetrics[0];
   const from=progressFirstDate(),today=dateKey();
   const dates=Object.keys(state.days||{}).filter(date=>validBodyMeasureDate(date)&&date>=from).sort();
   const checkpoints=lastPointPerWeek(dailyTrendPoints(dates,metric).filter(point=>point.value>0));
   const weeks=Array.from({length:weeklyBodyPeriod},(_,i)=>shift(monday(today),(i-weeklyBodyPeriod+1)*7))
-    .filter(week=>week>=monday(from));
+    .filter(week=>week>=monday(checkpoints[0]?.key||from));
   const points=checkpoints.flatMap(point=>{
     const index=weeks.indexOf(monday(point.key));return index<0?[]:[{...point,index}];
   });
   const labels=points.flatMap((point,i)=>points.length<=6||i===0||i===points.length-1||i%2===0?
     [{index:point.index,label:parseDate(point.key).toLocaleDateString('es-EC',{day:'numeric',month:'short'})}]:[]);
-  const first=points[0],last=points.at(-1),change=last&&first?Math.round((last.value-first.value)*100)/100:0;
+  const first=points[0],last=points.at(-1);
+  const change=(previous,current)=>Math.round((current-previous)*100)/100;
+  const centimeter=value=>programmeWeightFormat(value)+' cm';
+  const total=points.length>1?change(first.value,last.value):null;
+  const result=total==null?'Hace falta otro control para comparar':total===0?'Sin cambio en el período':
+    (total<0?'Bajaste ':'Subiste ')+centimeter(Math.abs(total))+' en el período';
   return `<div class="weekly-body-chart"><h3>Evolución semanal de medidas</h3><div class="fields">
   <label>Medida<select id="weekly-body-metric">${bodyMetrics.map(({label},i)=>`<option value="${i}" ${i===weeklyBodyMetric?'selected':''}>${esc(label)}</option>`).join('')}</select></label>
   <label>Período<select id="weekly-body-period">${[4,8,12].map(n=>`<option value="${n}" ${n===weeklyBodyPeriod?'selected':''}>Últimas ${n} semanas</option>`).join('')}</select></label></div>
-  ${trendLineChart(weeks,[{points,color:'#9de9bd'}],metric,{labels,showValues:true})}
-  ${last?`<p class="muted">Último control · ${esc(programmeDateLabel(last.key))} · <strong>${format(last.value)} cm</strong>${points.length>1?' · '+(change===0?'Sin cambio':(change<0?'Bajó ':'Subió ')+programmeWeightFormat(Math.abs(change))+' cm desde el primer control mostrado'):''}.</p>`:''}
-  <p class="muted">Se muestra el último control guardado de cada semana.</p></div>`;
+  ${last?`<div class="weekly-measure-result"><strong>${result}</strong>
+    <span>${total==null?'Último control: '+centimeter(last.value):centimeter(first.value)+' → '+centimeter(last.value)} · ${points.length} ${points.length===1?'control':'controles'}</span></div>`:''}
+  ${trendLineChart(weeks,[{points,color:'#105a43'}],metric,{labels,showValues:weeks.length<=7?'all':true})}
+  ${points.length?`<table class="weekly-measure-values"><thead><tr><th scope="col">Fecha</th><th scope="col">Medida</th><th scope="col">Cambio</th></tr></thead>
+  <tbody>${points.map((point,index)=>{
+    const delta=index?change(points[index-1].value,point.value):null;
+    const diff=delta==null?'—':(delta<0?'−':delta>0?'+':'')+centimeter(Math.abs(delta));
+    const tone=delta<0?'measure-down':delta>0?'measure-up':'';
+    return `<tr><td><time datetime="${point.key}">${esc(programmeDateLabel(point.key))}</time></td><td>${centimeter(point.value)}</td><td class="${tone}">${diff}</td></tr>`;
+  }).join('')}</tbody></table><p class="muted">Cambio respecto al control anterior mostrado. Se usa el último control guardado de cada semana.</p>`:''}</div>`;
 }
 function progressChartData() {
   const metric=[weightTrend,...bodyMetrics][progressMetric]||weightTrend;
