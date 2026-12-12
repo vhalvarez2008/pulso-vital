@@ -287,8 +287,8 @@ small{font-size:.9rem}
 </style>
 <script src="./jspdf.umd.min.js" defer></script>
 <script src="./programme-pdf.js" defer></script>
-<script src="./pulso-journal.js?v=120"></script>
-<script src="./pulso-cloud.js?v=120"></script>
+<script src="./pulso-journal.js?v=121"></script>
+<script src="./pulso-cloud.js?v=121"></script>
 <style>
 @media(max-width:760px){.mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.mobile-nav .nav-label{font-size:clamp(.58rem,2.9vw,.77rem)}}
 .meal-action-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35rem;margin-top:.65rem}.meal-action-strip button{min-width:0;min-height:44px;padding:.4rem .28rem;font-size:clamp(.71rem,2.8vw,.86rem);line-height:1.15;white-space:normal}.meal-record-time{display:block;margin-top:.35rem}.strength-bars{list-style:none;padding:0}.strength-bars li{margin:.6rem 0}.strength-bars meter{display:block;width:100%;height:1.3rem}.training-strip{display:flex;gap:.55rem;overflow-x:auto;padding:.25rem 0}.training-strip button{flex:0 0 auto}.training-strip button small{color:inherit}.journal-row{margin:.7rem 0}.compare-photos .fields{grid-template-columns:repeat(2,minmax(0,1fr))}.compare-photos img{width:100%;height:auto}.series-row .measure-controls{grid-template-columns:auto minmax(0,1fr) auto}.series-row .measure-controls button{padding:.35rem .55rem}
@@ -630,11 +630,22 @@ const personalKey = demo ? 'mi-programa-demo-v1' : 'mi-programa-v1';
 const clientKey = id => clientsKey+':'+id;
 const photosKey = id => id ? clientKey(id)+':fotos' : demo?'mi-programa-fotos-demo':'mi-programa-fotos';
 let storageKey = client ? clientKey(client.id) : personalKey;
+function migratedPersonalClient(id) {
+  return Boolean(id&&cloudBinding(personalKey)?.migratedTo===id);
+}
 function readLocalRecord(key) {
   const raw=localStorage.getItem(key);
   if(raw===null)return blank();
   const record=JSON.parse(raw);
   if(!record||typeof record!=='object'||Array.isArray(record))throw Error('Registro local inválido');
+  if(!record.intake?.submitted&&key!==personalKey&&key.startsWith(clientsKey+':')&&migratedPersonalClient(key.slice(clientsKey.length+1))) {
+    try {
+      const original=readLocalRecord(personalKey);
+      if(original.intake?.submitted)record.intake=original.intake;
+    } catch {
+      // Keep the current client record if the original cannot be read.
+    }
+  }
   return {...blank(),...record};
 }
 let storedState=blank();
@@ -2319,7 +2330,7 @@ function missingIntakeField(fields,answers) {
   });
 }
 function intakeRequired() {
-  if(account?.role!=='client'||state.intake?.submitted||(account.cloud&&client?.cloudRecoveredPersonal)) return false;
+  if(account?.role!=='client'||state.intake?.submitted||migratedPersonalClient(client?.id)||(account.cloud&&client?.cloudRecoveredPersonal)) return false;
   return !isTrialAccount()||!!state.intakeRequested||!(state.trialAnswers?.completed||state.trialDraft||state.trialProgress!=null);
 }
 function firstRecordedWeight(record=state) {
@@ -2589,7 +2600,7 @@ function profile() {
   const names=intakeValues();
   const fields = {'first':'Nombres completos','last':'Apellidos','born':'Fecha de nacimiento','email':'Correo electrónico','phone':'Número de celular','height':'Estatura (cm)','sleep':'Horas de sueño','objective':'Objetivo y motivación','health':'Condiciones y medicamentos reportados','habits':'Comidas habituales, snacks y obstáculos'};
   const viewingClient=account?.role==='admin'&&!!client;
-  const ownsIntake=account?.role==='client'&&(!isTrialAccount()||!!state.intake?.submitted);
+  const ownsIntake=account?.role==='client'&&!!state.intake?.submitted;
   const legacy=!!(state.assessment?.date||state.trialAnswers?.completed);
   return `${sectionBanner('profile','Ficha de seguimiento','Consulta tus respuestas y ajusta tus recordatorios.','Persona tomando notas en un diario')}
   ${savedIntakeCard(ownsIntake)}
