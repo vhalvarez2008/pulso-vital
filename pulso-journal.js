@@ -897,12 +897,7 @@ async function loadCompliance(version) {
  const dates=Array.from({length:elapsedDays(first,last)+1},(_,index)=>shift(first,index));
  mount.outerHTML=complianceSummary(dates,title,keys);
 }
-function programmeCompliance() {
- const enrollment=programmeEnrollment();
- const start=enrollment?.start, timeline=programmeTimeline(enrollment);
- if(!timeline||!start||start>dateKey()) return '';
- return complianceSummary(Array.from({length:Math.min(timeline.total,timeline.elapsed+1)},(_,i)=>shift(start,i)),'Cumplimiento para la garantía');
-}
+
 
 function techniqueDisclosure(raw,name) {
  let url;
