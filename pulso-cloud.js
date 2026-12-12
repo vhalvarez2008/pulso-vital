@@ -24,6 +24,7 @@ function cloudProfile() {
   if(client&&!client.archived&&(account?.role==='admin'||(account?.role==='client'&&account.clientId===client.id)))return client;
   if(account?.role!=='admin'||client||storageKey!==personalKey)return null;
   const binding=cloudBinding();
+  if(binding?.migratedTo)return null;
   const hasHistory=Object.values(state.days||{}).some(day=>day.weight!=null||day.water!=null||
     Object.keys(day.entries||{}).length||Object.keys(day.measures||{}).length||Object.keys(day.trainingSets||{}).length);
   if(!binding&&!hasHistory)return null;
@@ -270,14 +271,92 @@ function adminCloudRecoveryScreen(local=false) {
     <label>Nueva contraseña de administrador<input name="newPassword" type="password" autocomplete="new-password" minlength="8" required></label>
     <label>Repite la nueva contraseña<input name="repeatPassword" type="password" autocomplete="new-password" minlength="8" required></label>
     <details class="stack" ${signedIn?'open':''}><summary>Separar el administrador de la cuenta cliente</summary>
-      <p>El acceso que actualmente es administrador pasará a cliente con su contraseña actual. Selecciona su ficha existente y elige el nuevo usuario de administrador.</p>
+      <p>El acceso actual pasará a cliente con la misma contraseña. Si tus registros están en la ficha personal del administrador, elige «Usar mi ficha personal con sus registros».</p>
       <label>Nuevo usuario administrador<input name="newAdmin" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-      <label>Ficha del cliente<select name="clientId"><option value="">Selecciona la ficha</option>
+      <label>Ficha del cliente<select name="clientId"><option value="">Selecciona la ficha</option><option value="personal">Usar mi ficha personal con sus registros</option>
         ${clients.filter(person=>!person.archived).map(person=>`<option value="${esc(person.id)}">${esc(person.name)}</option>`).join('')}
       </select></label>
+      <label>Nombre para la ficha personal<input name="personalName" autocomplete="name" maxlength="120" placeholder="Solo si eliges usar tu ficha personal"></label>
     </details>
     <button class="primary">Guardar acceso</button>
   </form><p data-admin-recovery-status role="status"></p><a href="${cloudHome}">Volver a Pulso Vital</a></section>`;
+}
+async function separatePersonalProfile(form,name,roster,prepareAccess) {
+  clearTimeout(cloudTimer);
+  if(cloudTask)await cloudTask;
+  const binding=cloudBinding(personalKey);
+  const original=localStorage.getItem(personalKey);
+  if(binding?.migratedTo)throw Error('Tu ficha personal ya fue separada. Búscala en Clientes.');
+  if(!original)throw Error('Este navegador no tiene guardada tu ficha personal. Usa el dispositivo donde ves tu historial.');
+  const id=binding?.profileId||form.dataset.personalTarget||crypto.randomUUID();
+  if(roster.some(person=>person.id===id))throw Error('Ya hay una ficha con ese respaldo. Selecciónala en la lista de clientes.');
+  form.dataset.personalTarget=id;
+  const scope=clientKey(id);
+  const source=await personalMediaSnapshot();
+  await copyPersonalMedia(id,scope,source);
+  if(original!==localStorage.getItem(personalKey))throw Error('Tu historial cambió durante la copia. Vuelve a intentar para incluir los registros nuevos.');
+  const nextAccounts=prepareAccess(id);
+  const profile={id,name,archived:false,cloudRecoveredPersonal:Boolean(binding?.profileId)};
+  const writes=[[scope,original],[clientsKey,JSON.stringify([...roster,profile])]];
+  if(binding?.profileId&&binding.session){
+    writes.push([cloudBindingKey(scope),JSON.stringify(binding)]);
+  }
+  writes.push([cloudBindingKey(personalKey),JSON.stringify({...binding,migratedTo:id})]);
+  writes.push([accessKey,JSON.stringify(nextAccounts)]);
+  const previous=[];
+  try {
+    for(const [key,value] of writes){
+      const before=localStorage.getItem(key);
+      localStorage.setItem(key,value);
+      previous.push([key,before]);
+    }
+  } catch(error) {
+    for(const [key,before] of previous.reverse()){
+      if(before===null)localStorage.removeItem(key);
+      else localStorage.setItem(key,before);
+    }
+    throw error;
+  }
+  return nextAccounts;
+}
+function personalMediaSnapshot() {
+  return new Promise((resolve,reject)=>{
+    const request=indexedDB.open(photosKey(),1);
+    let absent=false;
+    request.onupgradeneeded=()=>{absent=true;request.transaction.abort();};
+    request.onerror=()=>absent?resolve([]):reject(request.error);
+    request.onsuccess=()=>{
+      const db=request.result;
+      const tx=db.transaction('photos','readonly');
+      const entries=[];
+      const cursor=tx.objectStore('photos').openCursor();
+      cursor.onsuccess=()=>{
+        const row=cursor.result;
+        if(!row)return;
+        entries.push([row.key,row.value]);
+        row.continue();
+      };
+      tx.oncomplete=()=>{db.close();resolve(entries);};
+      tx.onabort=()=>{db.close();reject(tx.error);};
+    };
+  });
+}
+function copyPersonalMedia(id,scope,entries) {
+  if(!entries.length)return Promise.resolve();
+  return new Promise((resolve,reject)=>{
+    const request=indexedDB.open(photosKey(id),1);
+    request.onupgradeneeded=()=>request.result.createObjectStore('photos');
+    request.onerror=()=>reject(request.error);
+    request.onsuccess=()=>{
+      const db=request.result;
+      const tx=db.transaction('photos','readwrite'),store=tx.objectStore('photos');
+      for(const [key,value] of entries){
+        store.put(key==='pulso:cloud-context'?{...value,scope}:value,key);
+      }
+      tx.oncomplete=()=>{db.close();resolve();};
+      tx.onabort=()=>{db.close();reject(tx.error);};
+    };
+  });
 }
 async function recoverLocalAdmin(form,data) {
   const status=dialog.querySelector('[data-admin-recovery-status]');
@@ -318,22 +397,39 @@ async function recoverLocalAdmin(form,data) {
        ||current[user]?.hash!==record.hash||current[user]?.role!=='admin')throw Error('La sesión cambió. Vuelve a intentarlo.');
     const newAdmin=String(data.get('newAdmin')||'').trim().toLowerCase();
     const clientId=String(data.get('clientId')||'');
+    let nextAccounts=current;
     if(newAdmin||clientId) {
       if(!/^[a-z0-9._@+-]{3,64}$/.test(newAdmin)||newAdmin===user)
         throw Error('Escribe un usuario nuevo de 3 a 64 caracteres, sin espacios.');
       if(Object.hasOwn(current,newAdmin))throw Error('El nuevo usuario ya está en uso.');
       const roster=JSON.parse(localStorage.getItem(clientsKey)||'[]');
-      const person=roster.find(item=>item.id===clientId&&!item.archived);
-      if(!person)throw Error('Selecciona la ficha activa que corresponde al usuario '+user+'.');
-      if(Object.values(current).some(access=>access.role==='client'&&access.clientId===clientId))
-        throw Error('Esa ficha ya tiene otro acceso de cliente. Selecciona la ficha que corresponde a '+user+'.');
-      current[user]={username:user,role:'client',clientId,salt:record.salt,hash:record.hash};
-      current[newAdmin]={...record,username:newAdmin,role:'admin',clientId:null,salt,hash};
+      if(clientId==='personal') {
+        const name=String(data.get('personalName')||'').trim();
+        if(!name)throw Error('Escribe el nombre que debe aparecer en tu ficha de cliente.');
+        status.textContent='Copiando los registros y las fotos a la ficha de cliente…';
+        nextAccounts=await separatePersonalProfile(form,name,roster,id=>{
+          const stored=readAccounts();
+          if(!status.isConnected||(local&&account?.username!==localUser)||stored[user]?.hash!==record.hash||
+             Object.hasOwn(stored,newAdmin)||JSON.stringify(stored)!==JSON.stringify(current)||
+             JSON.stringify(JSON.parse(localStorage.getItem(clientsKey)||'[]'))!==JSON.stringify(roster))
+            throw Error('Los accesos o las fichas cambiaron. Vuelve a intentarlo.');
+          stored[user]={username:user,role:'client',clientId:id,salt:record.salt,hash:record.hash};
+          stored[newAdmin]={...record,username:newAdmin,role:'admin',clientId:null,displayName:undefined,salt,hash};
+          return stored;
+        });
+      } else {
+        const person=roster.find(item=>item.id===clientId&&!item.archived);
+        if(!person)throw Error('Selecciona la ficha activa que corresponde al usuario '+user+'.');
+        if(Object.values(current).some(access=>access.role==='client'&&access.clientId===clientId))
+          throw Error('Esa ficha ya tiene otro acceso de cliente. Selecciona la ficha que corresponde a '+user+'.');
+        current[user]={username:user,role:'client',clientId,salt:record.salt,hash:record.hash};
+        current[newAdmin]={...record,username:newAdmin,role:'admin',clientId:null,displayName:undefined,salt,hash};
+      }
     } else {
       current[user]={...current[user],salt,hash};
     }
-    localStorage.setItem(accessKey,JSON.stringify(current));
-    accounts=current;
+    if(clientId!=='personal')localStorage.setItem(accessKey,JSON.stringify(nextAccounts));
+    accounts=nextAccounts;
     if(newAdmin) {
       sessionStorage.removeItem(sessionKey);
       account=undefined;
