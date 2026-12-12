@@ -287,8 +287,8 @@ small{font-size:.9rem}
 </style>
 <script src="./jspdf.umd.min.js" defer></script>
 <script src="./programme-pdf.js" defer></script>
-<script src="./pulso-journal.js?v=126"></script>
-<script src="./pulso-cloud.js?v=126"></script>
+<script src="./pulso-journal.js?v=127"></script>
+<script src="./pulso-cloud.js?v=127"></script>
 <style>
 @media(max-width:760px){.mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.mobile-nav .nav-label{font-size:clamp(.58rem,2.9vw,.77rem)}}
 .meal-action-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35rem;margin-top:.65rem}.meal-action-strip button{min-width:0;min-height:44px;padding:.4rem .28rem;font-size:clamp(.71rem,2.8vw,.86rem);line-height:1.15;white-space:normal}.meal-record-time{display:block;margin-top:.35rem}.strength-bars{list-style:none;padding:0}.strength-bars li{margin:.6rem 0}.strength-bars meter{display:block;width:100%;height:1.3rem}.training-strip{display:flex;gap:.55rem;overflow-x:auto;padding:.25rem 0}.training-strip button{flex:0 0 auto}.training-strip button small{color:inherit}.journal-row{margin:.7rem 0}.compare-photos .fields{grid-template-columns:repeat(2,minmax(0,1fr))}.compare-photos img{width:100%;height:auto}.series-row .measure-controls{grid-template-columns:auto minmax(0,1fr) auto}.series-row .measure-controls button{padding:.35rem .55rem}
@@ -455,12 +455,6 @@ body .exercise-content .exercise-guide,body .exercise-content .exercise-guide:ho
 .compliance-item progress{display:block;width:100%;height:.55rem;margin:.2rem 0 0}
 </style>
 <style media="screen">
-.progress-weight-rows{margin-top:1rem;scroll-margin-top:5rem}
-.progress-weight-rows ul{list-style:none;margin:.2rem 0 0;padding:0}
-.progress-weight-rows li{display:grid;grid-template-columns:minmax(0,1fr) max-content max-content;align-items:center;gap:.6rem;padding:.25rem 0;border-top:1px solid var(--pv-border)}
-.progress-weight-rows time{min-width:0}
-.progress-weight-rows strong{font-variant-numeric:tabular-nums}
-.measure-step .latest-measure-value{display:block;margin-top:.25rem;color:var(--ink)}
 </style>
 <style media="screen">
 .series-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(4.6rem,5rem);gap:.65rem;align-items:end}
@@ -572,7 +566,28 @@ body dialog .daily-options>button.quiet-action,body #app .quiet-action,body #app
 .routine-layout .training-plan>h2{font-size:1.17rem}
 .exercise-completion summary{cursor:pointer;color:var(--pv-lime);font-size:.88rem}
 .exercise-completion .paired-actions{margin-top:.6rem}
-#app main[data-page=Plan] .training-strip button{flex:1 0 4rem}
+#app .diet-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.38rem}
+body #app .diet-options button{display:grid;justify-items:center;gap:.18rem;min-width:0;min-height:56px;padding:.36rem .12rem}
+.diet-options button span{white-space:nowrap;font-size:clamp(.72rem,3vw,.88rem)}
+.diet-options button strong{font-size:1.25rem}
+#app .photo-pose-tabs{display:flex;flex-wrap:wrap;gap:.25rem .6rem}
+body #app .photo-pose-tabs button,body #app .photo-pose-tabs button:not(:disabled):hover{border:0;background:transparent;color:var(--pv-lime);text-decoration:underline;text-underline-offset:.22em;padding:.2rem .25rem;font-size:.91rem}
+body #app .photo-pose-tabs button[aria-pressed=true]{color:var(--daily-amber);font-weight:800}
+.photo-pair-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+.photo-pair-grid>div{display:grid;gap:.35rem;align-content:start;min-width:0}
+.photo-pair-grid time{display:block;font-size:.79rem;color:var(--pv-muted);overflow-wrap:anywhere}
+.photo-pair-grid img{display:block;width:100%;border-radius:9px}
+.photo-compare-dates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+.photo-compare-dates>*{min-width:0}
+.photo-compare-dates select{font-size:.86rem;width:100%}
+.photo-compare-dates time{display:block;margin-top:.35rem}
+.goal-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.55rem;margin:.25rem 0}
+.goal-results>div{background:var(--pv-wash);border:1px solid var(--line);border-radius:10px;padding:.6rem;min-width:0}
+.goal-results dt{font-size:.8rem;color:var(--pv-muted)}
+.goal-results dd{margin:.15rem 0 0;font-size:clamp(1rem,5vw,1.25rem);font-weight:800}
+.weekly-body-chart{border-top:1px solid var(--line);padding-top:.7rem}
+.weekly-body-chart .weight-chart{width:100%;height:auto}
+
 body dialog .meal-dialog-actions button{min-width:0;overflow-wrap:anywhere}
 @media(max-width:360px){.daily-row{grid-template-columns:21px minmax(0,1fr) auto 32px;gap:.35rem;padding-inline:.5rem}.daily-mark{width:21px;height:21px}body #app .daily-cta{padding-inline:.45rem}}
 .training-plan .exercise-fold>.fold-content{gap:.8rem}
@@ -1451,11 +1466,38 @@ function lastPointPerWeek(points) {
   for(const point of points) weekly.set(monday(point.key),point);
   return [...weekly.values()];
 }
+function progressFirstDate() {
+  const start=programmeEnrollment()?.start;
+  if(validBodyMeasureDate(start))return start;
+  return Object.keys(state.days||{}).filter(date=>validBodyMeasureDate(date)&&(hasClientActivity(day(date))||day(date).journal||Object.keys(day(date).mealPhotos||{}).length)).sort()[0]||dateKey();
+}
+let weeklyBodyMetric=0,weeklyBodyPeriod=8;
+function weeklyBodyChart() {
+  const metric=bodyMetrics[weeklyBodyMetric]||bodyMetrics[0];
+  const from=progressFirstDate(),today=dateKey();
+  const dates=Object.keys(state.days||{}).filter(date=>validBodyMeasureDate(date)&&date>=from).sort();
+  const checkpoints=lastPointPerWeek(dailyTrendPoints(dates,metric).filter(point=>point.value>0));
+  const weeks=Array.from({length:weeklyBodyPeriod},(_,i)=>shift(monday(today),(i-weeklyBodyPeriod+1)*7))
+    .filter(week=>week>=monday(from));
+  const points=checkpoints.flatMap(point=>{
+    const index=weeks.indexOf(monday(point.key));return index<0?[]:[{...point,index}];
+  });
+  const labels=points.flatMap((point,i)=>points.length<=6||i===0||i===points.length-1||i%2===0?
+    [{index:point.index,label:parseDate(point.key).toLocaleDateString('es-EC',{day:'numeric',month:'short'})}]:[]);
+  const first=points[0],last=points.at(-1),change=last&&first?Math.round((last.value-first.value)*100)/100:0;
+  return `<div class="weekly-body-chart"><h3>Evolución semanal de medidas</h3><div class="fields">
+  <label>Medida<select id="weekly-body-metric">${bodyMetrics.map(({label},i)=>`<option value="${i}" ${i===weeklyBodyMetric?'selected':''}>${esc(label)}</option>`).join('')}</select></label>
+  <label>Período<select id="weekly-body-period">${[4,8,12].map(n=>`<option value="${n}" ${n===weeklyBodyPeriod?'selected':''}>Últimas ${n} semanas</option>`).join('')}</select></label></div>
+  ${trendLineChart(weeks,[{points,color:'#9de9bd'}],metric,{labels,showValues:true})}
+  ${last?`<p class="muted">Último control · ${esc(programmeDateLabel(last.key))} · <strong>${format(last.value)} cm</strong>${points.length>1?' · '+(change===0?'Sin cambio':(change<0?'Bajó ':'Subió ')+programmeWeightFormat(Math.abs(change))+' cm desde el primer control mostrado'):''}.</p>`:''}
+  <p class="muted">Se muestra el último control guardado de cada semana.</p></div>`;
+}
 function progressChartData() {
   const metric=[weightTrend,...bodyMetrics][progressMetric]||weightTrend;
   const dates=reportDates();
-  const compareStart=monday(reportComparison||shift(monday(selected),-7));
-  const compare=reportRange==='compare'?datesBetween(compareStart,shift(compareStart,6)):[];
+  const firstWeek=monday(progressFirstDate());
+  const compareStart=[monday(reportComparison||shift(monday(selected),-7)),firstWeek,monday(dateKey())].sort()[1];
+  const compare=reportRange==='compare'&&compareStart!==monday(selected)?datesBetween(compareStart,shift(compareStart,6)):[];
   const weekly=metric.unit==='cm';
   const read=list=>{
     const points=dailyTrendPoints(list,metric);
@@ -1585,7 +1627,7 @@ function bodyMeasuresForm() {
         <input id="measure-${i}" name="measure-${i}" type="text" inputmode="decimal" maxlength="7" value="${esc(latest[name]?.value)}">
         <button type="button" data-action="measure-step" data-arg="1" aria-label="Aumentar ${esc(name)}">+</button>
       </div><small data-measure-previous="${i}" hidden></small>${latest[name]?`<small class="latest-measure-value">Última guardada · <strong>${esc(latest[name].value)} cm</strong> · ${esc(programmeDateLabel(latest[name].date))}</small>`:''}</div>`).join('')}</div>
-    <button class="primary">Guardar medidas</button></form></section>`;
+    <button class="primary">Guardar medidas</button></form>${weeklyBodyChart()}</section>`;
 }
 function openWeightEditor(date) {
   if(!validBodyMeasureDate(date))return;
@@ -1593,21 +1635,13 @@ function openWeightEditor(date) {
   <label>Kilogramos<input name="weight" type="text" inputmode="decimal" required value="${esc(day(date).weight)}"></label>
   <div class="paired-actions">${action('Cancelar','close')}<button class="primary">Guardar peso</button></div></form>`);
 }
-function progressWeightRows(dates) {
-  const displayed=dates.length<=7?dates:dates.slice(-7);
-  const rows=displayed.filter(date=>date<=dateKey());
-  if(!rows.length)return '';
-  return `<section id="weight-edit-list" class="progress-weight-rows"><h3>${dates.length>7?'Pesajes de los últimos días del período':'Pesajes del período'}</h3><ul>
-  ${rows.map(date=>`<li><time datetime="${date}">${esc(pretty(date))}</time><strong>${day(date).weight==null?'Sin pesaje':format(day(date).weight)+' kg'}</strong>
-  ${action(day(date).weight==null?'Añadir':'Editar','edit-weight-date',date,'trend-report-link')}</li>`).join('')}</ul></section>`;
-}
 function progress() {
   const graph=progressChartData();
   const {dates,compare:reference,compareStart}=graph;
   const goals=state.reportGoals||{};
   return `${sectionBanner('tracking','Mi progreso','Consulta tus registros y compara tus controles semanales.','Balanza, cinta métrica y cuaderno')}${weeklyReviewCard()}${periodReport()}<details class="card progress-trend" data-fold="progress-charts"><summary>Gráficos y comparaciones</summary><h2>${esc(graph.title)}</h2>${action('Ver gráfico y descargar PDF','progress-chart-report','','trend-report-link')}
   <div class="fields trend-filters"><label>Qué quieres ver<select id="progress-metric">${[weightTrend,...bodyMetrics].map(({label},index)=>`<option value="${index}" ${index===progressMetric?'selected':''}>${esc(label)}</option>`).join('')}</select></label><label>Período<select id="report-range">${Object.entries(ranges).map(([key,label])=>`<option value="${key}" ${key===reportRange?'selected':''}>${label}</option>`).join('')}</select></label>${dateField}
-  ${reference.length?`<label>Otra semana<input id="report-comparison" type="date" value="${esc(reportComparison||compareStart)}"></label>`:''}</div>
+  ${reportRange==='compare'?`<label>Otra semana<input id="report-comparison" type="date" min="${monday(progressFirstDate())}" max="${dateKey()}" value="${esc(compareStart)}"></label>`:''}</div>
   ${graph.weekly?'<p class="muted">Se muestra el último control guardado de cada semana. Elige 4 semanas o más para ver la evolución.</p>':''}
   ${graph.chart}
   <dl class="progress-period-results">
@@ -1615,9 +1649,8 @@ function progress() {
     ${reference.length?`<div class="period-reference"><dt>Otra semana · ${esc(pretty(compareStart))}</dt><dd>${esc(graph.referenceSummary)}</dd></div>`:''}
   </dl>
   ${graph.detail?`<p class="trend-summary">${esc(graph.detail)}</p>`:''}
-  ${graph.metric===weightTrend?progressWeightRows(dates):''}
   </details>
-  ${localHistoryStatus()}${complianceSummary(dates)}${progressPhotos()}${strengthProgress(dates)}${dayReview(selected)}
+  ${complianceSummary(dates)}${progressPhotos()}${strengthProgress(dates)}${dayReview(selected)}
   <section class="card"><details><summary>Configurar metas de referencia</summary><form id="report-goals" class="stack"><div class="fields">
     <label>Agua al día (ml)<input name="water" type="number" min="1" step="1" value="${esc(goals.water)}"></label>
     <label>Referencia de energía (kcal)<input name="calories" type="number" min="1" step="1" value="${esc(goals.calories)}"></label>
@@ -3373,9 +3406,12 @@ function myProgrammeSummary() {
       ${weight.target!=null?`<small>Peso meta · ${programmeWeightFormat(weight.target)} kg</small>`:''}</div></div>
     <div class="programme-progress programme-weight-progress">
       ${weight.percent==null?'<p class="muted">Define cuánto quieres bajar y guarda un pesaje para ver tu avance.</p>':`<label>Avance hacia mi meta · ${programmeWeightFormat(weight.percent)} %<progress value="${weight.percent}" max="100">${programmeWeightFormat(weight.percent)} %</progress></label>
-      <p><strong>Llevas ${programmeWeightFormat(lost)} kg de ${programmeWeightFormat(weight.goalLoss)} kg</strong></p>
-      ${weight.change<0?`<p class="muted">Aumento de ${programmeWeightFormat(-weight.change)} kg respecto al peso inicial.</p>`:''}
-      <p class="muted">${weight.remaining===0?'Meta alcanzada':'Faltan '+programmeWeightFormat(weight.remaining)+' kg'}</p>`}
+      <dl class="goal-results">
+        <div><dt>Logrado hasta ahora</dt><dd>${programmeWeightFormat(lost)} kg</dd></div>
+        <div><dt>Faltan</dt><dd>${programmeWeightFormat(weight.remaining)} kg</dd></div>
+      </dl>
+      ${weight.remaining===0?'<p class="muted">Meta alcanzada.</p>':''}
+      ${weight.change<0?`<p class="muted">Aumento de ${programmeWeightFormat(-weight.change)} kg respecto al peso inicial.</p>`:''}`}
     </div>
     <div>${action('Editar mi meta de peso','programme-weight-edit')}</div>
   </section>`;
@@ -3498,6 +3534,7 @@ function help() {
   <section class="card"><h2>Dónde se guardan tus datos</h2><p>Las fichas se guardan en este navegador. Los registros vinculados a la nube se sincronizan al volver a tener conexión. Un respaldo personal no incluye automáticamente el directorio de clientes.</p></section>`;
 }
 function render() {
+  if(page==='Progreso')selected=[progressFirstDate(),selected,dateKey()].sort()[1];
   if(account&&client) ensurePublishedCoachRoutines();
   if(activeDictation) {
     activeDictation.recognition.abort();
@@ -3540,8 +3577,12 @@ function render() {
     main.animate([{opacity:.65,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:210,easing:'ease-out'});
   }
   if(openPanels?.size) main.querySelectorAll('[data-fold]').forEach(panel=>panel.open=openPanels.has(panel.dataset.fold));
-  if (main.querySelector('#selected')) main.querySelector('#selected').value=selected;
-  if(page==='Progreso'){loadLocalHistoryStatus(version).catch(()=>{});loadPhotos(version).catch(()=>notify('No se pudieron abrir las fotos locales.'));loadPhotoPairs(version).catch(()=>notify('No se pudo abrir la comparación.'));}
+  const dateInput=main.querySelector('#selected');
+  if(dateInput){
+    dateInput.value=selected;
+    if(page==='Progreso'){dateInput.min=progressFirstDate();dateInput.max=dateKey();}
+  }
+  if(page==='Progreso'){loadPhotos(version).catch(()=>notify('No se pudieron abrir las fotos locales.'));loadPhotoPairs(version).catch(()=>notify('No se pudo abrir la comparación.'));}
   if(page==='Progreso'||page==='Programa') loadCompliance(version).catch(()=>{});
   if(page==='Hoy') loadDailyPhotoEvidence(version).catch(()=>{});
   if(page==='Chat') loadChatAudio(version).catch(()=>notify('No se pudieron abrir los audios.'));
@@ -4031,11 +4072,8 @@ document.addEventListener('change',async event=>{
     const detail=event.target.form.querySelector('[data-journal-extra]'),visible=event.target.value==='Sí';
     detail.hidden=!visible;detail.querySelector('textarea').required=visible;return;
   }
-  if(event.target.id==='before-photo'||event.target.id==='after-photo'||event.target.id==='compare-pose'){
-    const {id,value}=event.target;
-    if(id==='before-photo') photoBefore=value;
-    if(id==='after-photo') photoAfter=value;
-    if(id==='compare-pose') photoPose=value;
+  if(event.target.id==='after-photo'){
+    photoAfter=event.target.value;
     render();return;
   }
   const el=event.target;
@@ -4066,9 +4104,15 @@ document.addEventListener('change',async event=>{
     el.form.elements.message.value=reminderMessage(el.value);
   }
   if(el.id==='coach-review-date'&&validBodyMeasureDate(el.value)){coachReviewDate=monday(el.value);render();return;}
-  if(el.id==='selected' && el.value) {selected=el.value;render();}
+  if(el.id==='selected' && el.value) {selected=page==='Progreso'?[el.value,progressFirstDate()].sort().at(-1):el.value;render();}
   if(el.id==='report-range') {reportRange=el.value;render();}
   if(el.id==='report-comparison') {reportComparison=el.value;render();}
+  if(el.id==='weekly-body-metric'||el.id==='weekly-body-period'){
+    const next=Number(el.value);
+    if(el.id==='weekly-body-metric'&&Number.isInteger(next)&&bodyMetrics[next])weeklyBodyMetric=next;
+    if(el.id==='weekly-body-period'&&[4,8,12].includes(next))weeklyBodyPeriod=next;
+    render();return;
+  }
   if(el.id==='progress-photo-date'&&validBodyMeasureDate(el.value)) progressPhotoDate=el.value;
   if(el.matches('#programme-weight-edit select[name="lossUnit"]')) updateProgrammeWeightPreview(el.form);
   if(el.id==='progress-metric') {
@@ -5080,8 +5124,13 @@ document.addEventListener('click',async event=>{
       return;
     }
     case 'start-training': startTrainingDay(arg);return;
+    case 'photo-compare-position':
+      if(page==='Progreso'&&['all','0','1','2','3'].includes(arg)){
+        photoPose=arg;render();main.querySelector('.photo-pose-tabs [aria-pressed=true]')?.focus({preventScroll:true});
+      }
+      return;
     case 'weekly-review-week':
-      if(page==='Progreso'&&validBodyMeasureDate(arg)){selected=arg;render();}
+      if(page==='Progreso'&&validBodyMeasureDate(arg)&&arg>=monday(progressFirstDate())){selected=[arg,progressFirstDate()].sort().at(-1);render();}
       return;
     case 'weekly-review-open': openWeeklyCheckIn(arg);return;
     case 'weekly-review-chat': openWeeklyChat(arg);return;
@@ -5139,7 +5188,6 @@ document.addEventListener('click',async event=>{
     case 'camera-retake':if(cameraSession) await openCamera(cameraSession.kind,cameraSession.facing,cameraSession.date);break;
     case 'camera-save-pose':await savePosePhoto();break;
     case 'weight-manual':stopCamera();openWeightEditor(selected);return;
-    case 'edit-weight-date':openWeightEditor(arg);return;
     case 'view-restored-weights':
       dialog.close();page='Progreso';progressMetric=0;reportRange='week';selected=dateKey();render();document.querySelector('#weight-edit-list')?.scrollIntoView();return;
     case 'measure-step': {

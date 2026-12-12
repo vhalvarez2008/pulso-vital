@@ -1,5 +1,5 @@
 let trainingDayFilter=null;
-let photoBefore='',photoAfter='',photoPose='all';
+let photoAfter='',photoPose='all';
 let voiceCapture;
 const journalQuestions=[
  ['sleep','¿Cuántas horas dormiste anoche?',['Menos de 5','5 a menos de 7','7 a 9','Más de 9']],
@@ -431,7 +431,7 @@ function weeklyReviewCard() {
  const week=monday(selected),checkIn=state.weeklyCheckIns?.[week],feedback=state.weeklyFeedback?.[week];
  return `<section class="card weekly-summary"><h2>Resumen semanal</h2>
  <p>${esc(pretty(week))} al ${esc(pretty(shift(week,6)))} · ${weeklyStatus(checkIn,feedback)}</p>
- <div class="row">${action('Semana anterior','weekly-review-week',shift(week,-7),'quiet-action')}
+ <div class="row">${week>monday(progressFirstDate())?action('Semana anterior','weekly-review-week',shift(week,-7),'quiet-action'):'<span class="muted">Primera semana del programa</span>'}
  ${shift(week,7)<=dateKey()?action('Semana siguiente','weekly-review-week',shift(week,7),'quiet-action'):''}</div>
  ${weeklyMetricsHtml(state,week)}
  ${feedback?.adjustment?`<div class="empty"><strong>Ajuste del coach</strong><p class="assessment-text">${esc(feedback.adjustment)}</p></div>`:''}
@@ -653,11 +653,12 @@ async function showSeriesVideos(index) {
 }
 const novemberPhotoDates={source:'2026-11-28',target:'2026-11-29',december:'2026-12-06'};
 function progressPhotos() {
- return `<section id="photo-compare" class="card stack compare-photos"><h2>Fotos de progreso</h2><p>Compara dos controles en la misma posición.</p><div class="fields">
- <label>Antes<select id="before-photo"><option value="">Cargando fechas…</option></select></label>
- <label>Después<select id="after-photo"><option value="">Cargando fechas…</option></select></label>
- <label>Posición<select id="compare-pose"><option value="all">Todas</option>${poses.map((name,i)=>`<option value="${i}" ${photoPose===String(i)?'selected':''}>${name}</option>`).join('')}</select></label></div>
- <div data-missing-front></div><div data-photo-date-review></div>
+ const positions=[['all','Todas'],...poses.map((name,i)=>[String(i),name])];
+ return `<section id="photo-compare" class="card stack compare-photos"><h2>Fotos de progreso</h2>
+ <div class="photo-compare-dates"><div><strong>Antes</strong><time id="before-photo">Cargando fecha…</time></div>
+ <label>Después<select id="after-photo"><option value="">Cargando fechas…</option></select></label></div>
+ <div class="photo-pose-tabs" role="group" aria-label="Posición de la foto">
+ ${positions.map(([key,name])=>`<button type="button" data-action="photo-compare-position" data-arg="${key}" aria-pressed="${photoPose===key}">${esc(name)}</button>`).join('')}</div>
  <div id="photo-pairs" class="stack"></div></section>`;
 }
 function storedPoseDates(keys) {
@@ -670,28 +671,6 @@ function storedPoseDates(keys) {
    dates.set(match[1],positions);
  }
  return dates;
-}
-function photoDateReview(dates) {
- const {source,target,december}=novemberPhotoDates;
- const existing=dates.get(source);
- const canMove=existing&&[...existing].some(index=>!dates.get(target)?.has(index));
- const decemberPositions=dates.get(december);
- const count=decemberPositions?.size||0;
- const missing=poses.filter((_,i)=>!decemberPositions?.has(i));
- const review=count?action('Comparar con el 6 de diciembre','review-december-photos'):'';
-
- return `<details class="empty"${canMove?' open':''}><summary>Revisar fechas guardadas</summary>
-   <p>${count?`El domingo 6 de diciembre tiene ${count} de ${poses.length} posiciones guardadas en esta ficha.`:'No se encontraron fotos corporales con fecha domingo 6 de diciembre en esta ficha y en este navegador. Revisa las fechas disponibles arriba por si quedaron registradas otro día.'}</p>
-   ${count&&missing.length?`<p>Faltan estas posiciones el 6 de diciembre: ${esc(missing.join(', '))}.</p>`:''}
-   <div class="row">${review}</div>
-   ${canMove?action('Mover fotos del 28 al 29 de noviembre','correct-november-photos','','primary'):''}
-   ${existing&&!canMove?'<p>Las posiciones del 28 ya tienen fotos guardadas el 29. Se conservan ambas fechas para evitar sobrescribir fotos.</p>':''}</details>`;
-}
-function missingDecemberFront(dates) {
- const {december}=novemberPhotoDates;
- if(dates.get(december)?.has(0)) return '';
- return `<div class="photo-missing-front"><strong>Falta la foto de frente del 6 de diciembre</strong>
- <div class="row">${dates.size?action('Buscar foto guardada','find-december-front'):''}${action('Subir desde la galería','upload-december-front')}</div></div>`;
 }
 async function findDecemberFront() {
  const scope=storageKey,target=novemberPhotoDates.december;
@@ -743,7 +722,6 @@ async function correctNovemberPhotos(button) {
  try {
    const moved=await moveSundayPhotos([{from:source,to:target}]);
    if(scope!==storageKey)return;
-   if(photoBefore===source)photoBefore=target;
    if(photoAfter===source)photoAfter=target;
    render();
    notify(moved?`Fotos movidas al domingo 29 de noviembre (${moved}).`:'Las fotos disponibles del 29 ya se conservaron.');
@@ -752,68 +730,51 @@ async function correctNovemberPhotos(button) {
    notify('No se pudieron cambiar las fechas. Vuelve a intentar.');
  }
 }
+function photoComparisonDates(stored,start,preferredAfter) {
+ const dates=[...stored.keys()].filter(date=>validBodyMeasureDate(date)&&(!start||date>=start)).sort();
+ const firstWeekEnd=start?shift(monday(start),6):'';
+ const before=start?(dates.find(date=>date<=firstWeekEnd)||start):(dates[0]||'');
+ const choices=dates.filter(date=>date>before);
+ const after=choices.includes(preferredAfter)?preferredAfter:choices.at(-1)||'';
+ return {before,after,choices};
+}
 async function loadPhotoPairs(version) {
  const mount=document.getElementById('photo-pairs');
  if(!mount)return;
  const keys=await photoTransaction('readonly',store=>store.getAllKeys());
  if(version!==renderVersion)return;
  const stored=storedPoseDates(keys);
- const dates=[...stored.keys()].sort();
+ const latest=[...stored.keys()].filter(date=>validBodyMeasureDate(date)).sort().at(-1);
  const latestLabel=document.querySelector('[data-latest-body-photo]');
- if(latestLabel) latestLabel.textContent=dates.length?'Última fecha guardada · '+programmeDateLabel(dates.at(-1)):'Todavía no hay fotos corporales guardadas.';
- const before=stored.has(photoBefore)?photoBefore:dates.at(-2)||'',after=stored.has(photoAfter)?photoAfter:dates.at(-1)||'';
- const options=dates.map(date=>`<option value="${date}">${esc(programmeDateLabel(date))} · ${stored.get(date).size}/${poses.length} fotos</option>`).join('');
- for(const [id,date] of [['before-photo',before],['after-photo',after]]){
-   const input=document.getElementById(id);
-   input.innerHTML='<option value="">Selecciona una fecha</option>'+options;
-   input.value=date;
-   input.disabled=!dates.length;
- }
- main.querySelector('[data-missing-front]').innerHTML=missingDecemberFront(stored);
- main.querySelector('[data-photo-date-review]').innerHTML=photoDateReview(stored);
- if(!dates.length){mount.textContent='Todavía no hay fotos corporales guardadas en esta ficha.';return;}
+ if(latestLabel)latestLabel.textContent=latest?'Última fecha guardada · '+programmeDateLabel(latest):'Todavía no hay fotos corporales guardadas.';
+ const start=programmeEnrollment()?.start;
+ const {before,after,choices}=photoComparisonDates(stored,validBodyMeasureDate(start)?start:'',photoAfter);
+ const beforeLabel=document.getElementById('before-photo');
+ beforeLabel.textContent=before?programmeDateLabel(before):'Sin foto inicial';
+ if(before)beforeLabel.dateTime=before;
+ const afterInput=document.getElementById('after-photo');
+ afterInput.innerHTML=choices.length?choices.map(date=>`<option value="${date}">${esc(programmeDateLabel(date))}</option>`).join(''):'<option value="">Sin fotos posteriores</option>';
+ afterInput.value=after;
+ afterInput.disabled=!choices.length;
+ if(!latest){mount.textContent='Todavía no hay fotos corporales guardadas en esta ficha.';return;}
  for(const [index,name] of poses.entries()) {
    if(photoPose!=='all'&&photoPose!==String(index))continue;
    const row=document.createElement('section');row.className='empty';
-   row.innerHTML=`<h3>${name}</h3><div class="fields"><div><strong>Antes</strong>${before?`<small>${esc(programmeDateLabel(before))}</small>`:''}</div><div><strong>Después</strong>${after?`<small>${esc(programmeDateLabel(after))}</small>`:''}</div></div>`;
+   const dateLine=date=>date?`<time datetime="${date}">${esc(programmeDateLabel(date))}</time>`:'';
+   row.innerHTML=`<h3>${esc(name)}</h3><div class="photo-pair-grid"><div><strong>Antes</strong>${dateLine(before)}</div><div><strong>Después</strong>${dateLine(after)}</div></div>`;
    mount.append(row);
-   const slots=row.querySelectorAll('.fields > div');
+   const slots=row.querySelectorAll('.photo-pair-grid > div');
    for(const [i,date] of [before,after].entries()){
      const blob=stored.get(date)?.has(index)?await photoTransaction('readonly',store=>store.get(date+':'+index)):null;
      if(version!==renderVersion)return;
      if(blob)appendLocalMedia(slots[i],blob,'img',name);
      else {
-       const latest=dates.findLast(key=>stored.get(key).has(index));
-       slots[i].append(date?' · Sin foto de esta posición'+(latest?' · Última guardada: '+programmeDateLabel(latest):''):' · Selecciona una fecha');
+       const message=document.createElement('small');
+       message.textContent=date?'Sin foto de esta posición':'Sin fecha posterior';
+       slots[i].append(message);
      }
    }
  }
-}
-function localHistoryStatus() {
- return `<details class="card" data-fold="local-history-status"><summary>Historial guardado en este teléfono</summary>
- <div data-local-history-status><p>Comprobando los registros de esta ficha…</p></div></details>`;
-}
-function storedHistorySummary(record,keys) {
- const days=Object.keys(record.days||{}).filter(date=>validBodyMeasureDate(date)).sort();
- const weighIns=days.filter(date=>record.days[date].weight!=null&&Number(record.days[date].weight)>0);
- const measuredDates=days.filter(date=>Object.values(record.days[date].measures||{}).some(value=>Number(value)>0));
- const photos=storedPoseDates(keys||[]);
- const photoDates=[...photos.keys()].filter(date=>validBodyMeasureDate(date));
- const controls=[...new Set([...measuredDates,...photoDates])].sort().reverse();
- const references=Object.keys(record.trainingReference||{}).length;
- return `<p><strong>${weighIns.length} pesaje(s)</strong>${weighIns.length?' · '+esc(programmeDateLabel(weighIns[0]))+' a '+esc(programmeDateLabel(weighIns.at(-1))):''}</p>
- <p><strong>${measuredDates.length} fecha(s) con medidas</strong> · ${keys?`<strong>${photoDates.length} fecha(s) con fotos corporales</strong>`:'Fotos sin comprobar'}</p>
- ${controls.length?`<ul>${controls.map(date=>`<li>${esc(programmeDateLabel(date))} · ${measuredDates.includes(date)?'Medidas guardadas':'Sin medidas'} · ${keys?(photos.get(date)?.size||0)+'/'+poses.length+' fotos':'Fotos sin comprobar'}</li>`).join('')}</ul>`:''}
- <p><strong>${references} carga(s) recuperada(s) de ejercicio</strong></p>`;
-}
-async function loadLocalHistoryStatus(version) {
- const slot=main.querySelector('[data-local-history-status]');
- if(!slot)return;
- try {
-   const record=readLocalRecord(storageKey);
-   const keys=await photoTransaction('readonly',store=>store.getAllKeys()).catch(()=>null);
-   if(version===renderVersion&&slot.isConnected)slot.innerHTML=storedHistorySummary(record,keys);
- } catch {if(version===renderVersion&&slot.isConnected)slot.textContent='No se pudo leer el historial de esta ficha.';}
 }
 function strengthProgress(dates) {
  const groups=new Map();
@@ -1028,7 +989,7 @@ function dietPlanPage() {
  const active=plans.find(item=>item.start<=today&&today<=item.end);
  const published=active||plans.at(-1);
  const menu=published?Object.keys(meals).map((name,i)=>[name,coachPortionText(published['menu'+dietTab+i]||'')]):Object.entries(menuTemplate(dietTab)).map(([name,items])=>[name,describe(items)]);
- return `<section class="card stack"><h1>Plan</h1><h2>Alimentación</h2><div class="training-strip">${['A','B','C','D'].map(key=>action('Opción '+key,'diet-tab',key,dietTab===key?'primary':'')).join('')}</div>
+ return `<section class="card stack"><h1>Plan</h1><h2>Alimentación</h2><div class="diet-options" role="group" aria-label="Opciones de alimentación">${['A','B','C','D'].map(key=>`<button type="button" class="${dietTab===key?'primary':''}" data-action="diet-tab" data-arg="${key}" aria-pressed="${dietTab===key}" aria-label="Opción ${key}"><span>Opción</span><strong>${key}</strong></button>`).join('')}</div>
  <div class="row"><strong>${selectedOption?'Menú de hoy · Opción '+esc(selectedOption):'Sin menú elegido para hoy'}</strong>
  ${dietTab!==selectedOption&&(!published||active)&&menu.some(([,value])=>value.trim())?action('Usar opción '+dietTab+' hoy','use-diet-today',dietTab,'primary'):''}</div>
  ${menu.filter(([,value])=>value.trim()).map(([name,value])=>`<details class="plan-guide"><summary>${esc(name)}</summary><p class="assessment-text">${esc(value)}</p></details>`).join('')||'<p>Sin comidas para esta opción.</p>'}
