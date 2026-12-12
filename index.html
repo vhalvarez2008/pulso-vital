@@ -287,8 +287,8 @@ small{font-size:.9rem}
 </style>
 <script src="./jspdf.umd.min.js" defer></script>
 <script src="./programme-pdf.js" defer></script>
-<script src="./pulso-journal.js?v=129"></script>
-<script src="./pulso-cloud.js?v=129"></script>
+<script src="./pulso-journal.js?v=130"></script>
+<script src="./pulso-cloud.js?v=130"></script>
 <style>
 @media(max-width:760px){.mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.mobile-nav .nav-label{font-size:clamp(.58rem,2.9vw,.77rem)}}
 .meal-action-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35rem;margin-top:.65rem}.meal-action-strip button{min-width:0;min-height:44px;padding:.4rem .28rem;font-size:clamp(.71rem,2.8vw,.86rem);line-height:1.15;white-space:normal}.meal-record-time{display:block;margin-top:.35rem}.strength-bars{list-style:none;padding:0}.strength-bars li{margin:.6rem 0}.strength-bars meter{display:block;width:100%;height:1.3rem}.training-strip{display:flex;gap:.55rem;overflow-x:auto;padding:.25rem 0}.training-strip button{flex:0 0 auto}.training-strip button small{color:inherit}.journal-row{margin:.7rem 0}.compare-photos .fields{grid-template-columns:repeat(2,minmax(0,1fr))}.compare-photos img{width:100%;height:auto}.series-row .measure-controls{grid-template-columns:auto minmax(0,1fr) auto}.series-row .measure-controls button{padding:.35rem .55rem}
@@ -581,7 +581,8 @@ body #app .photo-pose-tabs button[aria-pressed=true]{color:var(--daily-amber);fo
 .photo-compare-dates>*{min-width:0}
 .photo-compare-dates select{font-size:.86rem;width:100%}
 .photo-compare-dates time{display:block;margin-top:.35rem}
-.goal-results{margin:.25rem 0;font-size:clamp(.76rem,3.5vw,1rem);white-space:nowrap}
+.goal-results{margin:.25rem 0;padding:.38rem .55rem;border-radius:8px;background:#c4efd8;color:#102820;font-size:clamp(.76rem,3.5vw,1rem);white-space:nowrap;font-weight:650}
+#app .goal-results strong{color:#102820;font-weight:850}
 .weekly-body-chart{border-top:1px solid var(--line);padding-top:.7rem}
 .weekly-body-chart .weight-chart{width:100%;height:auto}
 
@@ -832,10 +833,18 @@ function mergeLocalRecord(previous, edited, stored) {
     return value===undefined?[]:[[key,value]];
   }));
 }
+function mergeProgrammeRecords(previous,edited,stored) {
+  const merged=mergeLocalRecord(previous,edited,stored);
+  if(!merged)return merged;
+  const localGoal=edited?.programmeWeight,storedGoal=stored?.programmeWeight;
+  const localTime=Date.parse(localGoal?.updatedAt)||0,storedTime=Date.parse(storedGoal?.updatedAt)||0;
+  if(localTime||storedTime) return {...merged,programmeWeight:localTime>storedTime?localGoal:storedGoal};
+  return merged;
+}
 function save() {
   try {
     const latest=readLocalRecord(storageKey);
-    const merged=mergeLocalRecord(storedState,state,latest);
+    const merged=mergeProgrammeRecords(storedState,state,latest);
     localStorage.setItem(storageKey,JSON.stringify(merged));
     storedState=structuredClone(merged);
     for(const key of Object.keys(state))if(!Object.hasOwn(merged,key))delete state[key];
@@ -3352,14 +3361,17 @@ function restoreMigratedProgramme() {
   const loss=Number(goal);
   if(!(baseline>=1&&baseline<=700&&loss>0&&baseline-loss>=1))return;
   const beforeEnrollment=state.programmeEnrollment,beforeWeight=state.programmeWeight;
-  state.programmeEnrollment=enrollment;
-  state.programmeWeight={...beforeWeight,baseline,loss,lossAmount:loss,lossUnit:'kg'};
-  if(!save()){
-    if(beforeEnrollment===undefined)delete state.programmeEnrollment;
-    else state.programmeEnrollment=beforeEnrollment;
-    if(beforeWeight===undefined)delete state.programmeWeight;
-    else state.programmeWeight=beforeWeight;
-    return;
+  const manuallySaved=Boolean(beforeWeight?.updatedAt);
+  if(!manuallySaved||!programmeEnrollment()){
+    if(!programmeEnrollment())state.programmeEnrollment=enrollment;
+    if(!manuallySaved)state.programmeWeight={...beforeWeight,baseline,loss,lossAmount:loss,lossUnit:'kg'};
+    if(!save()){
+      if(beforeEnrollment===undefined)delete state.programmeEnrollment;
+      else state.programmeEnrollment=beforeEnrollment;
+      if(beforeWeight===undefined)delete state.programmeWeight;
+      else state.programmeWeight=beforeWeight;
+      return;
+    }
   }
   page='Programa';
   history.replaceState(null,'',clientLink(client.id,'Programa'));
@@ -3753,7 +3765,7 @@ function refreshLocalView() {
     lastTodayDate=now;
     if(rollover)selected=now;
     if(changed){
-      state=mergeLocalRecord(storedState,state,latest);
+      state=mergeProgrammeRecords(storedState,state,latest);
       storedState=structuredClone(latest);
     }
     if(changed||rollover)render();
@@ -4348,7 +4360,7 @@ document.addEventListener('submit',event=>{
       const loss=lossAmount*(lossUnit==='lb'?.45359237:1);
       if(!(baseline>=1&&baseline<=700&&loss>0&&baseline-loss>=1)) return notify('Revisa el peso inicial y cuánto quieres bajar.');
       const previous=state.programmeWeight;
-      state.programmeWeight={baseline,loss,lossAmount,lossUnit};
+      state.programmeWeight={baseline,loss,lossAmount,lossUnit,updatedAt:stamp()};
       if(!save()) {state.programmeWeight=previous;return;}
       dialog.close();
       render();
@@ -4427,7 +4439,7 @@ document.addEventListener('submit',event=>{
       if(state.programmeWeight&&previousAnswers
         &&['goalWeight','goalUnit'].some(key=>String(previousAnswers[key]??'')!==String(answers[key]??''))
         &&Number(answers.goalWeight)>0&&['kg','lb'].includes(answers.goalUnit)) {
-        state.programmeWeight={baseline:state.programmeWeight.baseline};
+        state.programmeWeight={baseline:state.programmeWeight.baseline,updatedAt:stamp()};
       }
       state.intake={answers,submitted:new Date().toISOString(),consent:{version:intakeVersion,health:!!acceptedHealth}};
       state.profile={...state.profile,name:answers.first+' '+answers.last,first:answers.first,last:answers.last,email:answers.email,phone:answers.phone,born:answers.born,height:answers.height,sleep:answers.sleep};

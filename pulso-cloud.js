@@ -140,7 +140,7 @@ async function runCloudSync() {
       cloudMediaChanged=false;
       const localMedia=await cloudMediaSnapshot(session,remote?.media||{},context?.localMedia||{},checkMedia);
       if(scope!==storageKey||cloudProfile()?.id!==person.id)return;
-      const history=mergeLocalRecord(context?.record,captured,remote?.record||{});
+      const history=mergeProgrammeRecords(context?.record,captured,remote?.record||{});
       const media=mergeLocalRecord(context?.localMedia,localMedia,remote?.media||{});
       const payload={format:1,profile:{id:person.id,name:person.name,enrollment:person.enrollment,kind:person.kind||(person.cloudRecoveredPersonal?'personal':undefined)},record:history,media};
       const dirty=!remote||JSON.stringify(payload)!==JSON.stringify(remote);
@@ -154,7 +154,7 @@ async function runCloudSync() {
       applyingCloud=true;
       try {
         const latest=readLocalRecord(scope);
-        const merged=mergeLocalRecord(captured,cloudSnapshot(latest),history);
+        const merged=mergeProgrammeRecords(captured,cloudSnapshot(latest),history);
         if(JSON.stringify(cloudSnapshot(latest))!==JSON.stringify(merged)){
           const next={...latest,...merged};
           localStorage.setItem(scope,JSON.stringify(next));
@@ -192,7 +192,7 @@ async function restoreCloudProfile(session,vault) {
   const scope=clientKey(person.id),username='nube-'+session.user.id;
   const before=readLocalRecord(scope);
   const local=cloudSnapshot(before);
-  const next={...before,...mergeLocalRecord(undefined,local,payload.record)};
+  const next={...before,...mergeProgrammeRecords(undefined,local,payload.record)};
   for(const [key,entry] of Object.entries(payload.media||{})){
     if((!backupMediaKey.test(key))||!/^[a-f0-9]{64}$/.test(entry.hash))continue;
     await readCloudMediaIntoProfile(person.id,key,entry,session).catch(()=>{});
