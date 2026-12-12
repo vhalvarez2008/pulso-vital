@@ -287,8 +287,8 @@ small{font-size:.9rem}
 </style>
 <script src="./jspdf.umd.min.js" defer></script>
 <script src="./programme-pdf.js" defer></script>
-<script src="./pulso-journal.js?v=121"></script>
-<script src="./pulso-cloud.js?v=121"></script>
+<script src="./pulso-journal.js?v=122"></script>
+<script src="./pulso-cloud.js?v=122"></script>
 <style>
 @media(max-width:760px){.mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.mobile-nav .nav-label{font-size:clamp(.58rem,2.9vw,.77rem)}}
 .meal-action-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.35rem;margin-top:.65rem}.meal-action-strip button{min-width:0;min-height:44px;padding:.4rem .28rem;font-size:clamp(.71rem,2.8vw,.86rem);line-height:1.15;white-space:normal}.meal-record-time{display:block;margin-top:.35rem}.strength-bars{list-style:none;padding:0}.strength-bars li{margin:.6rem 0}.strength-bars meter{display:block;width:100%;height:1.3rem}.training-strip{display:flex;gap:.55rem;overflow-x:auto;padding:.25rem 0}.training-strip button{flex:0 0 auto}.training-strip button small{color:inherit}.journal-row{margin:.7rem 0}.compare-photos .fields{grid-template-columns:repeat(2,minmax(0,1fr))}.compare-photos img{width:100%;height:auto}.series-row .measure-controls{grid-template-columns:auto minmax(0,1fr) auto}.series-row .measure-controls button{padding:.35rem .55rem}
@@ -299,7 +299,7 @@ dialog:has(.full-camera){position:fixed;inset:0;width:100%;max-width:none;height
 [data-camera-status][data-error=true]{color:#a51e2d}
 </style>
 <style media="screen">
-:root{background:#12532c;color-scheme:dark}
+:root{background:#102521;color-scheme:dark}
 body{
   --pv-forest:#12532c;--pv-lime:#f1e6d2;--pv-white:#12532c;
   --pv-wash:#1c6038;--pv-border:#628c6e;
@@ -473,23 +473,98 @@ body #training-sets .series-fields .measure-controls input{margin:0;min-width:0;
 .series-fields input[type=number]::-webkit-inner-spin-button,.series-fields input[type=number]::-webkit-outer-spin-button{appearance:none;margin:0}
 </style>
 <style media="screen">
-.today-heading{padding:1.15rem 0;display:flex;align-items:baseline;justify-content:space-between;gap:.4rem 1rem;flex-wrap:wrap}
-.today-heading h1{margin:0;font-size:clamp(1.8rem,6vw,2.8rem);line-height:1.08;letter-spacing:-.035em}
-.today-heading time{color:inherit;font-weight:600}
-.today-list{background:#21473d;border:1px solid #638779;border-radius:1.4rem;overflow:hidden;margin-bottom:1rem}
-.today-list .card,.today-list .today-meal{margin:0;padding:.85rem 1rem;border:0;border-bottom:1px solid #638779;border-radius:0;background:#21473d;color:#fff7e8}
-.today-list .today-food{padding:.65rem 0 0}
-.today-list .week-choice{margin:.35rem 1rem .65rem}
-.today-list .today-meal h3{font-size:1.12rem;margin:.1rem 0}
-.today-list small{color:#f5e9d2}
-.today-list .meal-action-strip button{font-size:.84rem;min-height:40px;padding:.3rem .45rem}
+body{
+  color-scheme:dark;
+  --pv-forest:#102521;--pv-wash:#1d3831;--pv-white:#162e28;
+  --pv-lime:#c4efd8;--pv-border:#45635a;--pv-muted:#bed0c7;--pv-control-ink:#102820;
+  --ink:#f2f7f3;--green:var(--pv-lime);--white:var(--pv-white);--line:var(--pv-border);
+  --daily-amber:#f4d39f;
+}
+#app header{background:#142c26;border-bottom:1px solid var(--line)}
+#app .brand{letter-spacing:-.04em}
+#app .brand strong{color:var(--pv-lime)}
+#app .card:not(.trial-card),#app .account-bar,body dialog,.login-card{
+  background:#172e28;border:1px solid var(--line);border-radius:16px;box-shadow:none
+}
+#app .account-bar{background:transparent;border:0;padding-inline:0}
+#app .section-banner,#app .hero{border:1px solid var(--line);border-radius:16px;background:linear-gradient(135deg,#265045,#152d27)}
+#app .plan-guide,#app .empty,#app .pose-card,#app .programme-stat,#app .progress-period-results>div{
+  border:1px solid var(--line);background:var(--pv-wash)
+}
+body #app :is(button,.button-link),body dialog button,body #login button{
+  border:1px solid #59786c;border-radius:10px;background:#24473d;
+  color:var(--ink);box-shadow:none;font-weight:670;line-height:1.18;min-height:42px
+}
+body #app :is(button,.button-link):not(:disabled):hover,body dialog button:not(:disabled):hover,body #login button:not(:disabled):hover{
+  color:var(--ink);background:#31564a;border-color:#8cb6a4
+}
+body #app :is(.primary,.daily-cta:not(.secondary)),body dialog :is(.primary,button[type=submit]),body #login .primary{
+  background:var(--pv-lime);color:var(--pv-control-ink);border-color:var(--pv-lime);box-shadow:none
+}
+body #app :is(.primary,.daily-cta:not(.secondary)):not(:disabled):hover,body dialog :is(.primary,button[type=submit]):not(:disabled):hover,body #login .primary:not(:disabled):hover{
+  background:#d7f7e4;color:var(--pv-control-ink);border-color:#d7f7e4
+}
+body #app :is(input:not([type=checkbox]):not([type=radio]),select,textarea),body dialog :is(input:not([type=checkbox]):not([type=radio]),select,textarea),body #login input{
+  border-radius:10px;background:#102821;color:var(--ink);border-color:#59786c
+}
+body :is(button,input,textarea,select,a,summary):focus-visible{outline:2px solid var(--daily-amber);outline-offset:2px}
+body #app .mobile-nav{background:#142c26;border-top:1px solid var(--line)}
+body #app .mobile-nav button[data-action],body #app .mobile-nav button[data-action]:hover{
+  background:transparent;color:var(--pv-muted);border:0;border-radius:9px;min-width:0;padding:4px 1px
+}
+body #app .mobile-nav button[aria-current=page][data-action]{color:var(--pv-lime);background:#25473d}
+#app .mobile-nav .nav-label{font-size:clamp(.59rem,2.4vw,.78rem);text-decoration:none;white-space:nowrap}
+#app .mobile-nav .nav-icon{font-size:1.02rem}
+#app .programme-fold>summary,#app .plan-guide>summary,#app .today-settings>summary{color:var(--ink)}
+#app .programme-fold[open]>summary{box-shadow:inset 3px 0 var(--pv-lime)}
+body #app .chat-composer .chat-icon{border-radius:50%;width:44px;min-height:44px;padding:0}
+body dialog .full-camera .camera-shutter{
+  border:2px solid var(--pv-lime);border-radius:50%;background:#0f2720;width:68px;height:68px;padding:7px
+}
+body dialog .camera-shutter:is([data-action=series-video-start],[data-action=series-video-stop]) span{background:#e99b87}
+body dialog .camera-toolbar .camera-link{border:0;background:transparent;color:var(--pv-lime);text-decoration:underline;text-underline-offset:.2em}
+body dialog [data-camera-status][data-error=true]{color:#ffb6a3}
+#app .weight-chart text{fill:var(--ink)}
+#app .weight-chart :is(line,path){vector-effect:non-scaling-stroke}
+#app .trend-summary,#app .compliance-card{background:var(--pv-wash)}
+.today-heading{display:grid;gap:.28rem;padding:.45rem .15rem 1.15rem}
+.today-heading time{color:var(--pv-muted);font-weight:650;font-size:.86rem;text-transform:capitalize}
+.today-heading h1{margin:0;line-height:1.02;letter-spacing:-.055em;font-size:clamp(1.9rem,7vw,3.1rem);overflow-wrap:anywhere}
+.daily-grid>*,.routine-layout>*,.daily-copy{min-width:0}
+.today-list{border:1px solid var(--line);border-radius:16px;background:#172e28;margin-bottom:.7rem;overflow:hidden}
+.daily-row{display:grid;grid-template-columns:24px minmax(0,1fr) auto 34px;gap:.5rem;align-items:center;min-height:64px;padding:.52rem .65rem}
+.daily-row+.daily-row{border-top:1px solid #38564c}
+.daily-row:nth-child(even){background:#1b352d}
+.daily-mark{display:grid;place-items:center;height:23px;width:23px;border-radius:7px;background:#274a3d;color:var(--pv-lime);font-size:.88rem;font-weight:800}
+.daily-row[data-state=done] .daily-mark{background:var(--pv-lime);color:var(--pv-control-ink)}
+.daily-row[data-state=skipped] .daily-mark{background:#4c4230;color:var(--daily-amber)}
+.daily-copy h2{font-size:clamp(.93rem,3.8vw,1.13rem);line-height:1.17;margin:0;overflow-wrap:anywhere}
+.daily-copy p{margin:.16rem 0 0;font-size:.81rem;line-height:1.2;color:var(--pv-muted);overflow-wrap:anywhere}
+body #app .daily-cta{min-height:42px;padding:.38rem .62rem;font-size:.82rem;white-space:nowrap}
+body #app .daily-icon,body #app .daily-icon:not(:disabled):hover{display:grid;place-items:center;padding:0;width:34px;min-height:44px;border:0;background:transparent;color:var(--pv-lime);font-size:1.18rem;letter-spacing:.03em}
+.daily-recovered{grid-column:2/-1}
+.daily-recovered:empty{display:none}
+.today-settings-grid,.daily-options-list{display:grid;gap:.5rem;margin-top:.55rem}
+body dialog .daily-options-list .quiet-action{width:100%;text-align:left}
+body dialog .daily-options>button.quiet-action,body #app .quiet-action,body #app .session-link,body #app button.trend-report-link{
+  border:0;background:transparent;color:var(--pv-lime);text-decoration:underline;text-underline-offset:.2em
+}
+.routine-layout .routine-picker h2{font-size:1rem;margin:0 0 .6rem}
+.routine-layout .training-strip{padding-bottom:.3rem}
+.routine-layout .training-plan>p.muted{display:none}
+.routine-layout .training-plan>h2{font-size:1.17rem}
+.exercise-completion summary{cursor:pointer;color:var(--pv-lime);font-size:.88rem}
+.exercise-completion .paired-actions{margin-top:.6rem}
+#app main[data-page=Plan] .training-strip button{flex:1 0 4rem}
+body dialog .meal-dialog-actions button{min-width:0;overflow-wrap:anywhere}
+@media(max-width:360px){.daily-row{grid-template-columns:21px minmax(0,1fr) auto 32px;gap:.35rem;padding-inline:.5rem}.daily-mark{width:21px;height:21px}body #app .daily-cta{padding-inline:.45rem}}
 .training-plan .exercise-fold>.fold-content{gap:.8rem}
 .training-plan .exercise-prescription{border-inline-start:4px solid #e5c488;border-radius:.45rem;background:#234d41;color:#fff5e4;padding:.65rem .8rem}
 .training-plan .exercise-prescription small{color:#f3e7d0}
 .technique{margin-block:.5rem}
 .technique summary{cursor:pointer;text-decoration:underline;color:inherit;width:fit-content}
 .technique:not([open]) .technique-hide,.technique[open] .technique-show{display:none}
-.technique-frame iframe,.technique-frame video{display:block;width:100%;height:auto;aspect-ratio:16/9;margin:.5rem 0;border:0;border-radius:.65rem;background:#142d27}
+.technique-frame iframe,.technique-frame video{display:block;width:100%;height:clamp(18rem,53dvh,34rem);max-height:75dvh;object-fit:contain;margin:.5rem 0;border:0;border-radius:.65rem;background:#10251f}
 .full-camera.meal-camera-review{grid-template-rows:auto minmax(0,1fr) auto}
 .meal-camera-review figure{position:relative;min-height:0;margin:0;background:#142d27}
 .meal-camera-review figure img{width:100%;height:100%;object-fit:contain}
@@ -913,19 +988,13 @@ function today() {
   const record = day();
   const totals = intake(record);
   const name=accountDisplayName();
-  return `<section class="today-heading"><h1>${name?'Hola, '+esc(name):'Hoy'}</h1><time datetime="${selected}">${esc(pretty(selected))}</time></section>
-  <div class="grid"><div><div class="today-list">${todayWeight(record)}<section class="card ui-card today-food">
-  <label class="compact week-choice" data-choice="${menuChoice()}">Menú del día<select id="menu">${menuOptions(menuChoice())}</select></label>
-  ${Object.entries(meals).map(([name,time])=>{
-    const entry = record.entries?.[name];
-    const scheduled = plan()[name];
-    return `<div class="meal today-meal"><div class="row between"><h3>${name}</h3><span class="pill meal-state" data-state="${entry?.status==='Omitida'?'skipped':entry?'done':scheduled?'pending':'empty'}">${esc(entry?.status || (scheduled?'Pendiente':'Sin programar'))}</span></div>
-    <small>${entry?.status==="Omitida"?(entry.skipReason==="rest"?"Hoy no toca":"No comí"):time}</small>
-    ${entry?entry.items?.length?`<p>${esc(describe(entry.items))}</p>${entry.estimatedPortions?'<small>Porciones y calorías estimadas.</small>':''}`:'':scheduled?`<p>${esc(describe(scheduled))}</p>`:''}${mealEvidenceTime(record,name)}
-    <div class="meal-action-strip">${todayMealEvidence(record,name)}
-    ${action('Registrar comida','meal-register',name)}
-    ${entry?.status==='Omitida'?action('Deshacer omisión','undo-meal-skip',name):action('No comí',entry?'meal-omit-review':'skip',name)+action('Hoy no toca','meal-rest',name)}</div></div>`;
-  }).join('')}</section>${todayTrainingAndJournal(record)}</div><details class="card"><summary>Fecha y prueba de avisos</summary>${dateField}${action('Probar aviso hablado','speak')}</details>${recentDayLinks(record)}</div>
+  const scheduled=plan();
+  return `<section class="today-heading"><time datetime="${selected}">${esc(pretty(selected))}</time><h1>${name?'Hola, '+esc(name):'Hoy'}</h1></section>
+  <div class="grid daily-grid"><div><div class="today-list" aria-label="Registro del día">${todayWeight(record)}
+  ${Object.entries(meals).map(([name,time])=>todayMealRow(record,name,time,scheduled[name])).join('')}
+  ${todayTrainingAndJournal(record)}</div>
+  <details class="card today-settings"><summary>Menú, fecha y avisos</summary><div class="today-settings-grid">
+  <label class="compact week-choice" data-choice="${menuChoice()}">Menú del día<select id="menu">${menuOptions(menuChoice())}</select></label>${dateField}${action('Probar aviso hablado','speak','','quiet-action')}</div></details>${recentDayLinks(record)}</div>
   <aside>${remindersForDay(record,selected)}<section class="card ui-card accent-blue"><h2>Agua</h2><strong class="stat">${format(record.water ?? 0)} ml</strong>
   <div class="compact-actions water-actions">${action('−250 ml','water',-250)}${action('+250 ml','water',250)}${action('+500 ml','water',500)}${action('Editar','water-edit')}</div></section>
   <section class="card ui-card"><div class="row between"><h2>Calorías registradas</h2><strong class="daily-calories">${totals.total==='—'?'—':totals.total+' kcal'}</strong></div><small>Estimadas con los alimentos registrados.${totals.missing?` ${totals.missing} ingrediente(s) con datos pendientes.`:''}</small></section>
@@ -1051,11 +1120,12 @@ function exerciseEditor(index,preferredDay=0) {
   </form>`);
 }
 function routinePage() {
-  return `${sectionBanner('planning','Mi rutina','Registra tu actividad, tus descansos y las series de cada entrenamiento.','Calendario semanal')}
-  <section class="card ui-card"><div class="row between"><h2>Fecha de la rutina</h2>${dateField}</div>
-  ${seriesImportDraft?`<p>Hay series listas para revisar y agregar a esta ficha.</p>${action('Revisar series para agregar','training-import','','primary')}`:''}</section>
-  ${recentTrainingCard()}${trainingStrip()}${activityCard()}
-  ${isTrialAccount()?`<details class="card" data-fold="trial-gym"><summary>Ver rutina de gimnasio de ejemplo</summary>${trainingSection()}</details>`:trainingSection()}`;
+  const workout=isTrialAccount()?`<details class="card" data-fold="trial-gym"><summary>Ver rutina de gimnasio de ejemplo</summary>${trainingSection()}</details>`:trainingSection();
+  return `<section class="today-heading"><time datetime="${selected}">${esc(pretty(selected))}</time><h1>Entrenamiento</h1></section>
+  <div class="routine-layout">${trainingStrip()}${workout}
+  <details class="card today-settings"><summary>Fecha e historial</summary>${dateField}
+  ${seriesImportDraft?action('Revisar series para agregar','training-import','','primary'):''}${recentTrainingCard()}</details>
+  ${activityCard()}</div>`;
 }
 function trainingDate(index) {
   const routine=routineAt(index);
@@ -1128,7 +1198,7 @@ function trainingSection() {
           ${day(date).trainingVideos?.[index]?.length?action('Ver grabaciones','series-video-view',index,'exercise-guide'):''}
           ${seriesSummary(day(date).trainingSets?.[index])}
           ${history.previous?previousSeriesDetails(history.previous):recoveredSetLabel(history.reference)}`}
-          <div class="paired-actions exercise-completion">${action(done?'Desmarcar':'Marcar realizado','training',index)}${action(done?.alternative?'Editar ejercicio realizado':'Hice otro ejercicio','training-alternative',index)}</div>
+          <details class="exercise-completion"><summary>Opciones de registro</summary><div class="paired-actions">${action(done?'Desmarcar':'Marcar realizado','training',index)}${action(done?.alternative?'Editar ejercicio realizado':'Hice otro ejercicio','training-alternative',index)}</div></details>
           ${done&&day(date).trainingAt?.[index]?`<small>Realizado · ${esc(stampLabel(day(date).trainingAt[index]))}</small>`:''}
           ${done?.alternative?`<p>Ejercicio realizado: <strong>${esc(done.alternative)}</strong></p>`:''}</div></details>`;
       }).join('')}</div></details>`;
@@ -4916,6 +4986,7 @@ document.addEventListener('click',async event=>{
       const entry=day().entries?.[arg];
       if(entry&&!confirm('¿Marcar que hoy no toca? Puedes recuperar el registro con Deshacer omisión.'))return;
       (editDay().entries??={})[arg]={status:'Omitida',items:[],at:stamp(),skipReason:'rest',beforeSkip:entry};
+      if(dialog.open)dialog.close();
       update('Comida marcada como Hoy no toca.');
       return;
     }
@@ -4924,6 +4995,7 @@ document.addEventListener('click',async event=>{
       const entries=day().entries;
       if(entries?.[arg]?.status!=='Omitida') break;
       const saved=entries[arg].beforeSkip;
+      if(dialog.open)dialog.close();
       if(saved){entries[arg]=saved;update('Registro de comida recuperado.');break;}
       delete entries[arg];
       update(plan()[arg]?'Omisión deshecha. La comida vuelve a Pendiente.':'Omisión deshecha. La comida queda Sin programar.');
@@ -4940,10 +5012,12 @@ document.addEventListener('click',async event=>{
         &&!confirm('Este día ya tiene ejercicios guardados. ¿Marcar el día como no realizado conservando sus registros?'))return;
       if(value==='reset'){delete record.trainingDayStatus;delete record.trainingDayStatusAt;}
       else {record.trainingDayStatus=value;record.trainingDayStatusAt=stamp();}
+      if(dialog.open)dialog.close();
       update(value==='done'?'Día marcado como realizado.':value==='skipped'?'Día marcado como no realizado.':'Estado del día actualizado.');
       return;
     }
     case 'start-training': startTrainingDay(arg);return;
+    case 'today-options': showTodayOptions(arg);return;
     case 'daily-view': await showDailyEvidence(arg);return;
     case 'correct-november-photos': await correctNovemberPhotos(button);return;
     case 'choose-body-photo':

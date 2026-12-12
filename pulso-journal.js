@@ -39,7 +39,7 @@ async function loadDailyPhotoEvidence(version) {
  for(const button of main.querySelectorAll('[data-action="daily-retake"]')){
    const name=button.dataset.arg,base=mealPhotoKey(date,name);
    if(!keys.some(key=>key===base||(typeof key==='string'&&key.startsWith(base+':'))))continue;
-   button.dataset.action='daily-view';button.textContent='Ver foto';
+   button.dataset.action='daily-view';button.textContent='Ver';button.classList.add('secondary');
  }
 }
 function recentDayLinks(record) {
@@ -752,16 +752,56 @@ function complianceSummary(dates,title='Cumplimiento',photoKeys=null) {
 }
 
 let dietTab='A';
+function dailyRow(title,subtitle,state,primary,options='',extra='') {
+ return `<section class="daily-row" data-state="${state}">
+   <span class="daily-mark" aria-hidden="true">${state==='done'?'✓':state==='skipped'?'–':'·'}</span>
+   <div class="daily-copy"><h2>${esc(title)}</h2><p>${esc(subtitle)}</p></div>
+   ${primary}<div class="daily-more">${options}</div>${extra}</section>`;
+}
+function dailyMore(title,key) {
+ return `<button type="button" class="daily-icon" data-action="today-options" data-arg="${esc(key)}" aria-label="Opciones de ${esc(title)}">···</button>`;
+}
+function dailyTime(value) {
+ return value?new Date(value).toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digit'}):'';
+}
 function todayWeight(record) {
- return `<section class="card ui-card accent-purple"><div class="row between"><h2>Peso en ayunas</h2>${record.weight==null?action('Tomar foto','camera-open','weight','primary'):action('Ver','daily-view','weight')}</div>
- <strong class="stat">${record.weight==null?'—':format(record.weight)+' kg'}</strong>${record.weight!=null?`<p>${esc(stampLabel(record.weightAt))}</p>`:action('Ingresar peso manualmente','weight-manual')}<div data-weight-photo-recovery></div></section>`;
+ const done=record.weight!=null;
+ const subtitle=done?[format(record.weight)+' kg',dailyTime(record.weightAt)].filter(Boolean).join(' · '):'Pendiente';
+ return dailyRow('Peso en ayunas',subtitle,done?'done':'pending',
+   done?action('Ver','daily-view','weight','daily-cta secondary'):action('Foto','camera-open','weight','daily-cta'),
+   dailyMore('Peso en ayunas','weight'),'<div class="daily-recovered" data-weight-photo-recovery></div>');
 }
-function mealEvidenceTime(record,name) {
- const timestamp=record.mealPhotos?.[name]||record.entries?.[name]?.at;
- return timestamp?`<small class="meal-record-time">${esc(stampLabel(timestamp))}</small>`:'';
+function todayMealRow(record,name,time,scheduled) {
+ const entry=record.entries?.[name],photo=record.mealPhotos?.[name];
+ const skipped=entry?.status==='Omitida',registered=!!(entry&&!skipped)||!!photo;
+ const status=skipped?(entry.skipReason==='rest'?'Hoy no toca':'No comí'):registered?'Registrado':scheduled?.length?'Programado · '+time:'Sin programar';
+ const subtitle=[status,dailyTime(photo||entry?.at)].filter(Boolean).join(' · ');
+ return dailyRow(name,subtitle,skipped?'skipped':registered?'done':'pending',
+   registered?action('Ver','daily-view',name,'daily-cta secondary'):action('Foto','daily-retake',name,'daily-cta'),dailyMore(name,name));
 }
-function todayMealEvidence(record,name) {
- return record.mealPhotos?.[name]?action('Ver foto','daily-view',name):action('Tomar foto','daily-retake',name,'primary');
+function showTodayOptions(key) {
+ const record=day();
+ let name,description='',actions;
+ if(key==='weight') {
+   name='Peso en ayunas';
+   actions=action(record.weight==null?'Ingresar peso':'Editar peso','weight-manual','','quiet-action');
+ } else if(key==='training') {
+   name='Entrenamiento';
+   actions=record.trainingDayStatus?action('Quitar marca','training-day-status',selected+'|reset','quiet-action'):
+     action('Hoy no toca','training-day-status',selected+'|rest','quiet-action')+action('No hice ejercicio','training-day-status',selected+'|skipped','quiet-action');
+   if(storedTrainingDates().length) actions+=action('Ver último entrenamiento','view-training-history','','quiet-action');
+   if(Object.keys(state.trainingReference||{}).length) actions+=action('Ver actividad recuperada','view-recovered-training','','quiet-action');
+ } else if(Object.hasOwn(meals,key)) {
+   name=key;
+   const entry=record.entries?.[key];
+   actions=action('Registrar comida','meal-register',key,'quiet-action');
+   if(entry?.status==='Omitida')actions+=action('Deshacer omisión','undo-meal-skip',key,'quiet-action');
+   else actions+=action('No comí',entry?'meal-omit-review':'skip',key,'quiet-action')+action('Hoy no toca','meal-rest',key,'quiet-action');
+   const items=entry?entry.items:plan()[key];
+   if(items?.length)description=`<p>${esc(describe(items))}${entry?.estimatedPortions?' · Porciones estimadas':''}</p>`;
+ } else return;
+ openDialog(`<section class="stack daily-options"><h2>${esc(name)}</h2>${description}<div class="daily-options-list">${actions}</div>
+   ${action('Cerrar','close','','quiet-action')}</section>`);
 }
 function storedTrainingDates() {
  return Object.keys(state.days||{}).filter(date=>validBodyMeasureDate(date)&&Object.values(day(date).trainingSets||{}).some(sets=>Array.isArray(sets)&&sets.length)).sort().reverse();
@@ -799,16 +839,17 @@ function showTrainingHistory(date) {
 }
 function todayTrainingAndJournal(record) {
  const journal=record.journal;
- const done=Object.values(record.training||{}).filter(Boolean).length;
- const latestVideo=Object.values(record.trainingVideos||{}).flat().map(video=>video.at).sort().at(-1);
  const weekday=(parseDate(selected).getDay()+6)%7;
  const assigned=routineGroups().find(group=>group.day===weekday);
  const status=(record.trainingDayStatus||assigned)?trainingDayStatus(selected,assigned?.exercises||[]):'Hoy no toca';
  const lastActivity=Object.values(record.trainingAt||{}).filter(Boolean).sort().at(-1);
- return `<section class="card ui-card"><div class="row between"><h2>Entrenamiento</h2>${action('Empezar','start-training',assigned?selected+'|'+weekday:'','primary')}</div>
- <p>${status}${record.trainingDayStatusAt?' · '+esc(stampLabel(record.trainingDayStatusAt)):''}</p>
- <div class="paired-actions">${record.trainingDayStatus?action('Quitar marca','training-day-status',selected+'|reset'):action('Hoy no toca','training-day-status',selected+'|rest')+action('No hice ejercicio','training-day-status',selected+'|skipped')}</div>${done?`<p>${done} actividad(es) realizadas${lastActivity?' · '+esc(stampLabel(lastActivity)):''}</p>`:''}${latestVideo?`<p>Video guardado · ${esc(stampLabel(latestVideo))}</p>`:''}${storedTrainingDates().length?action('Ver último entrenamiento','view-training-history'):''}${Object.keys(state.trainingReference||{}).length?action('Ver última actividad recuperada','view-recovered-training'):''}</section>
- <section class="card ui-card journal-card"><h2>Cuestionario diario</h2>${journal?`<p>Registrado · ${esc(stampLabel(journal.at))}</p>`:'<p>Registra cómo dormiste y cómo te sentiste hoy.</p>'}${action(journal?'Ver cuestionario':'Responder','journal','','primary')}</section>`;
+ const subtitle=[status,dailyTime(record.trainingDayStatusAt||lastActivity)].filter(Boolean).join(' · ');
+ const trainingState=status==='Realizado'?'done':status==='No hice ejercicio'||status==='Hoy no toca'?'skipped':'pending';
+ return dailyRow('Entrenamiento',subtitle,trainingState,
+   action(assigned?'Empezar':'Rutina','start-training',assigned?selected+'|'+weekday:'',assigned?'daily-cta':'daily-cta secondary'),dailyMore('Entrenamiento','training'))+
+   dailyRow('Cuestionario diario',journal?['Registrado',dailyTime(journal.at)].filter(Boolean).join(' · '):'Pendiente',
+     journal?'done':'pending',action(journal?'Ver':'Responder','journal','',journal?'daily-cta secondary':'daily-cta'));
+
 }
 function trainingDayStatus(date,exercises) {
  const record=day(date),status=record.trainingDayStatus;
@@ -829,7 +870,7 @@ function trainingDayActions(date) {
  </div>`;
 }
 function trainingStrip() {
- return `<section class="card"><h2>Entrenamiento</h2><p>¿Qué día vas a entrenar?</p><div class="training-strip">
+ return `<section class="card routine-picker"><h2>Sesiones de la semana</h2><div class="training-strip">
  ${routineGroups().map(({day,title,exercises},i)=>{
    const date=shift(monday(selected),day);
    return action('Día '+(i+1)+' · '+esc(title)+'<br><small>'+trainingDayStatus(date,exercises)+'</small>','start-training',date+'|'+day,trainingDayFilter===day?'primary':'');
