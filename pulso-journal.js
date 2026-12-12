@@ -1,5 +1,5 @@
 let trainingDayFilter=null;
-let photoAfter='',photoPose='all';
+let photoBefore='',photoAfter='',photoPose='all',photoCompareScope='';
 let voiceCapture;
 const journalQuestions=[
  ['sleep','¿Cuántas horas dormiste anoche?',['Menos de 5','5 a menos de 7','7 a 9','Más de 9']],
@@ -655,7 +655,7 @@ const novemberPhotoDates={source:'2026-11-28',target:'2026-11-29',december:'2026
 function progressPhotos() {
  const positions=[['all','Todas'],...poses.map((name,i)=>[String(i),name])];
  return `<section id="photo-compare" class="card stack compare-photos"><h2>Fotos de progreso</h2>
- <div class="photo-compare-dates"><div><strong>Antes</strong><time id="before-photo">Cargando fecha…</time></div>
+ <div class="photo-compare-dates"><label>Antes<select id="before-photo"><option value="">Cargando fechas…</option></select></label>
  <label>Después<select id="after-photo"><option value="">Cargando fechas…</option></select></label></div>
  <div class="photo-pose-tabs" role="group" aria-label="Posición de la foto">
  ${positions.map(([key,name])=>`<button type="button" data-action="photo-compare-position" data-arg="${key}" aria-pressed="${photoPose===key}">${esc(name)}</button>`).join('')}</div>
@@ -722,6 +722,7 @@ async function correctNovemberPhotos(button) {
  try {
    const moved=await moveSundayPhotos([{from:source,to:target}]);
    if(scope!==storageKey)return;
+   if(photoBefore===source)photoBefore=target;
    if(photoAfter===source)photoAfter=target;
    render();
    notify(moved?`Fotos movidas al domingo 29 de noviembre (${moved}).`:'Las fotos disponibles del 29 ya se conservaron.');
@@ -730,13 +731,15 @@ async function correctNovemberPhotos(button) {
    notify('No se pudieron cambiar las fechas. Vuelve a intentar.');
  }
 }
-function photoComparisonDates(stored,start,preferredAfter) {
+function photoComparisonDates(stored,start,preferredBefore,preferredAfter) {
  const dates=[...stored.keys()].filter(date=>validBodyMeasureDate(date)&&(!start||date>=start)).sort();
  const firstWeekEnd=start?shift(monday(start),6):'';
- const before=start?(dates.find(date=>date<=firstWeekEnd)||start):(dates[0]||'');
- const choices=dates.filter(date=>date>before);
- const after=choices.includes(preferredAfter)?preferredAfter:choices.at(-1)||'';
- return {before,after,choices};
+ const initial=start?(dates.find(date=>date<=firstWeekEnd)||start):(dates[0]||'');
+ const beforeChoices=initial?[...new Set([initial,...dates])]:[];
+ const before=beforeChoices.includes(preferredBefore)?preferredBefore:initial;
+ const afterChoices=dates.filter(date=>date>before);
+ const after=afterChoices.includes(preferredAfter)?preferredAfter:afterChoices.at(-1)||'';
+ return {before,after,beforeChoices,afterChoices};
 }
 async function loadPhotoPairs(version) {
  const mount=document.getElementById('photo-pairs');
@@ -747,15 +750,21 @@ async function loadPhotoPairs(version) {
  const latest=[...stored.keys()].filter(date=>validBodyMeasureDate(date)).sort().at(-1);
  const latestLabel=document.querySelector('[data-latest-body-photo]');
  if(latestLabel)latestLabel.textContent=latest?'Última fecha guardada · '+programmeDateLabel(latest):'Todavía no hay fotos corporales guardadas.';
+ if(photoCompareScope!==storageKey){
+   if(photoCompareScope)photoBefore=photoAfter='';
+   photoCompareScope=storageKey;
+ }
  const start=programmeEnrollment()?.start;
- const {before,after,choices}=photoComparisonDates(stored,validBodyMeasureDate(start)?start:'',photoAfter);
- const beforeLabel=document.getElementById('before-photo');
- beforeLabel.textContent=before?programmeDateLabel(before):'Sin foto inicial';
- if(before)beforeLabel.dateTime=before;
- const afterInput=document.getElementById('after-photo');
- afterInput.innerHTML=choices.length?choices.map(date=>`<option value="${date}">${esc(programmeDateLabel(date))}</option>`).join(''):'<option value="">Sin fotos posteriores</option>';
- afterInput.value=after;
- afterInput.disabled=!choices.length;
+ const {before,after,beforeChoices,afterChoices}=photoComparisonDates(stored,validBodyMeasureDate(start)?start:'',photoBefore,photoAfter);
+ for(const [id,choices,selectedDate,empty] of [
+   ['before-photo',beforeChoices,before,'Sin foto inicial'],
+   ['after-photo',afterChoices,after,'Sin fotos posteriores']
+ ]){
+   const input=document.getElementById(id);
+   input.innerHTML=choices.length?choices.map(date=>`<option value="${date}">${esc(programmeDateLabel(date))}</option>`).join(''):`<option value="">${empty}</option>`;
+   input.value=selectedDate;
+   input.disabled=!choices.length;
+ }
  if(!latest){mount.textContent='Todavía no hay fotos corporales guardadas en esta ficha.';return;}
  for(const [index,name] of poses.entries()) {
    if(photoPose!=='all'&&photoPose!==String(index))continue;
